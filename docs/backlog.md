@@ -292,6 +292,11 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   pushed" until a review finds nothing, while a wrap-up pushes unreviewed work
   to a parking branch. One of the two should name the other as an exception.
   Raised by the same review.
+- **Destructive operations does not say how to delete a generated name.** It
+  bans `rm -rf "$DIR"`, while Disk space now makes scratch directories with
+  `mktemp -d`, whose name the agent has to copy into the `rm` by hand. That
+  works in practice; the section could say so. Raised by the review of the
+  `/tmp` rule.
 
 ## CI
 

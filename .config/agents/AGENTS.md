@@ -1134,8 +1134,9 @@ disk use stays in check.** Build directories only grow: every toolchain update,
 feature set and profile adds another copy, and a Rust `target/` reaches tens of
 gigabytes on its own. Nothing else on the machine removes them.
 
-- **When:** as each task in a repo finishes, before ending the session, and
-  whenever free space runs low. Not in the middle of work in a repo you are
+- **When:** build output as each task in a repo finishes, before ending the
+  session, and whenever free space runs low; temporary files as soon as the work
+  that used them is done (below). Not in the middle of work in a repo you are
   about to build again: a clean throws away the incremental state, and the next
   build starts from nothing.
 - **What:** build output (`cargo clean`, the project's own `clean` script,
@@ -1154,8 +1155,43 @@ gigabytes on its own. Nothing else on the machine removes them.
   running build breaks that build. `ListAgents` first; a project with a running
   session is that session's to clean, so message it and ask, rather than
   cleaning under its feet.
-- **Who:** the main session, never a sub-agent: a clean is a repo-wide command,
-  which the Agents rules keep out of a write agent's brief.
+- **Who:** build output is the main session's to clean, never a sub-agent's: a
+  clean is a repo-wide command, which the Agents rules keep out of a write
+  agent's brief. Temporary files are deleted by whoever made them (below).
+
+**Big temporary files go under `~/.cache`, never `/tmp`.** On many Linux
+machines `/tmp` is a tmpfs backed by RAM (`findmnt -n -o FSTYPE /tmp` prints
+`tmpfs`), so a download, an unpacked archive, a throwaway clone, a separate
+`CARGO_TARGET_DIR`, a dataset or a large test output put there takes memory from
+every session on the machine, and filling it fails whatever else writes there.
+On macOS and in Git Bash `/tmp` is on disk, but the rule is the same everywhere,
+so it never depends on which machine you are on.
+
+- **Big is anything whose size you cannot bound.** A file stays in `/tmp` only
+  when you know it is small: a patch, a short script, a one-command log.
+- **Give the work a new directory of its own**, named for it
+  (`mkdir -p ~/.cache && mktemp -d ~/.cache/<project>-<task>-XXXXXX`), and write
+  its name down: two sessions on one project must never share one, and it is
+  deleted by that name.
+- **Point tools at it:** set `TMPDIR` to it on the command that runs a tool
+  which spills to `/tmp` (`TEMP`/`TMP` for a native Windows program); a tool
+  that ignores it gets its own flag (`-Djava.io.tmpdir` for Java).
+- **A harness's scratch directory can itself sit under `/tmp`**, so big files
+  stay out of it too, even where the harness says to put every temporary file
+  there: this rule takes precedence. Small ones can go in either.
+- **A sandbox that refuses `~/.cache`** is reported; a big file never falls back
+  to `/tmp`.
+
+**Delete temporary files, wherever they are, as soon as the work that needed
+them is done**, rather than leaving them for the end of the session: when the
+download is unpacked, the comparison is read, the throwaway clone has answered
+its question. Nothing clears `~/.cache` on its own, so whatever is left there
+stays until someone deletes it. Delete it by name, as the Destructive operations
+rules say, and only what this session, or a sub-agent it ran, made: this is not
+a repo-wide clean, so a sub-agent deletes its own, and the main session deletes
+what a stopped one left. Any other directory is asked about, not removed.
 
 Report what was freed, from the figure the tool prints (`cargo clean` ends with
-`Removed N files, X total`), or from free space read before and after.
+`Removed N files, X total`) or from free space read before and after, and name
+anything kept on purpose (an artifact the user wants, a cache the next step
+reuses) with its path.
