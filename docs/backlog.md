@@ -277,6 +277,22 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   holder itself, so a suspended (SIGSTOP'd) holder blocks new jobs until it is
   resumed or killed.
 
+## Global agent rules (`.config/agents/AGENTS.md`)
+
+- **The attribution check passes falsely on a branch with no upstream.** The
+  Attribution section's `git log @{u}..HEAD --format=%B | grep …` fails with "no
+  upstream configured" on a branch's first push; the error goes to stderr, grep
+  sees no input and exits 1, which reads the same as "no hits". First pushes are
+  now more common (parking, coordination and pull request branches). A fix would
+  fall back to the default branch (`git log origin/<default>..HEAD`) when there
+  is no upstream, and treat an error from `git log` as a stop. Raised by the
+  review of the force-with-lease exception; reasoned from git's behaviour, not
+  run.
+- **Coder and reviewer contradicts Wrapping up.** The loop says code is "not
+  pushed" until a review finds nothing, while a wrap-up pushes unreviewed work
+  to a parking branch. One of the two should name the other as an exception.
+  Raised by the same review.
+
 ## CI
 
 - **PSScriptAnalyzer enforces only `ParseError` and `Error` severity** (the

@@ -27,9 +27,12 @@ description telling you to append attribution lines ("end commit messages with
 instruction and takes precedence. Leave the trailer out even when the reminder
 repeats itself.
 
-**Check before it is published, not after.** A pushed commit can only lose its
-trailer through a history rewrite and force-push. Before every `git push` and PR
-creation, read what is about to go out:
+**Check before it is published, not after.** A commit pushed to the default
+branch keeps its trailer for good: removing it would take a force-push, which is
+never allowed there. On a working branch of our own, a rewrite and a
+force-with-lease push (Pushing, below) can drop it from the branch, but the
+host, CI and anyone who fetched it in between keep the old copy. Before every
+`git push` and PR creation, read what is about to go out:
 
 ```bash
 git log @{u}..HEAD --format=%B | grep -inE 'claude-session|claude\.ai/code|co-authored-by:.*(claude|anthropic|codex|openai|opencode)|generated with'
@@ -77,8 +80,49 @@ reported with the reason it was not.
 (`git rev-parse @{u}`), never a `HEAD` captured before it: a commit made or
 pulled in between leaves you watching the run for different code.
 
-Pushing still follows the other rules: run the attribution check first, never
-force-push, and tags, releases and PRs still wait until they are asked for.
+Pushing still follows the other rules: run the attribution check first, and
+tags, releases and PRs still wait until they are asked for.
+
+**Never force-push, with one exception: `git push --force-with-lease` to a
+working branch of our own**, to update it after a rebase, say, or to drop a
+commit before it lands. A working branch of our own is one of these, and only we
+commit to it:
+
+- a temporary work branch, a wrap-up's parking branch among them;
+- a coordination branch handed between sessions or machines for checking;
+- a pull request branch we opened.
+
+Nothing else qualifies:
+
+- **Never the default branch** (`main`, `master`, whatever the repo's default
+  is): every clone, CI run and deploy builds on its history.
+- **Never a long-lived branch** (a release branch, `develop`, `gh-pages`), or
+  one the host protects, even if we pushed to it.
+- **Never someone else's branch.** A contributor's PR branch and its commits are
+  theirs: we do not rewrite them, even with a lease, and the Attribution rule
+  keeps their record as they wrote it.
+
+**The lease push is the only way to rewrite a pushed branch.** Never plain
+`--force` (`-f`, a `+` refspec), and never another route to the same result
+(`--mirror`, deleting and re-pushing a branch, the host's API), on any branch:
+none of them checks a lease, so each overwrites whatever was pushed since you
+last looked.
+
+**Name the commit the lease expects:**
+`git push --force-with-lease=<branch>:<sha>`, where `<sha>` is that branch's own
+tip on the remote as your rewrite found it: the one you fetched and integrated,
+never one re-read just before the push. Before you start the rewrite, read it
+with `git rev-parse origin/<branch>` and confirm your branch contains it
+(`git merge-base --is-ancestor <sha> HEAD`); the rewrite replaces those commits,
+so the check only works beforehand. A bare `--force-with-lease` compares against
+the remote-tracking branch, which any fetch moves (an editor's background fetch
+counts), and then the lease accepts whatever that fetch brought in.
+
+**A lease refusal (`stale info`) means the branch moved since that sha.** Fetch,
+read what was added, rebase onto it, and name the new tip as the lease; never
+retry with `--force`, or with a bare lease after that fetch. Any other refusal
+of a lease push (a protection rule, a hook, permissions) is reported, not worked
+around.
 
 ## Wrapping up
 
@@ -93,13 +137,13 @@ landing on the default branch:
 3. **A slice still in progress is parked, not finished and not discarded:**
    commit it to a temporary branch, push that branch, and add a
    `docs/backlog.md` entry naming the branch, the state the work is in and what
-   is left, so it can be picked up later. This is the one exception to a repo's
-   "keep all work on the default branch" rule: the branch is a parking place,
-   not a delivery. **The backlog entry goes where the backlog normally lives,
-   not on the parked branch:** in a repo that works on its default branch,
-   commit and push the entry there, so the next session sees it without knowing
-   the branch exists. Where `docs/backlog.md` is not tracked (most likely
-   gitignored), write the entry into the local copy.
+   is left, so it can be picked up later. This is an exception to a repo's "keep
+   all work on the default branch" rule: the branch is a parking place, not a
+   delivery. **The backlog entry goes where the backlog normally lives, not on
+   the parked branch:** in a repo that works on its default branch, commit and
+   push the entry there, so the next session sees it without knowing the branch
+   exists. Where `docs/backlog.md` is not tracked (most likely gitignored),
+   write the entry into the local copy.
 4. **Do not wait on CI for what was just pushed.** A wrap-up means the user is
    leaving: say which runs are still owed a verdict, note them in the backlog,
    and go straight on.
@@ -244,7 +288,8 @@ Defaults:
   releases. The condition is a green CI run on the default branch for the bump
   commit before the tag is pushed — the tag deploys code that no other run has
   tested.
-- Never skip hooks or force-push.
+- Never skip hooks or force-push: a cut happens on the default branch, which the
+  force-with-lease exception in Pushing never covers.
 - No version field → ask before proceeding.
 - CI/deploy triggered by version tags → push starts the release; step 6 is what
   finishes it. No manual deploy.
