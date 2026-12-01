@@ -65,12 +65,11 @@ everything.
 ## Pushing
 
 **Push each finished slice of work as soon as it is done.** A slice is finished
-when it is committed, its gate is green — the formatter, linter and tests the
-rules here call for — and, for code, its last review found nothing (Coder and
-reviewer, below). Push it then, before starting the next slice, in every repo
-the session touches. Finished work left as a local-only commit or as uncommitted
-changes is invisible to CI and to every other machine, and dies with the
-checkout.
+when it is committed, its full gate is green on the final tree, and, for code,
+its last review found nothing (both in Coder and reviewer, below). Push it then,
+before starting the next slice, in every repo the session touches. Finished work
+left as a local-only commit or as uncommitted changes is invisible to CI and to
+every other machine, and dies with the checkout.
 
 **Before ending a session, sweep every repo it touched:** fetch, then
 `git status -sb`. Anything ahead of its upstream or dirty gets pushed, or
@@ -186,9 +185,11 @@ Rust project changes → always run `cargo clippy --all-targets -- -D warnings`,
 `cargo fmt --all`, `cargo test` after. All three, every time — clippy and the
 tests green while `cargo fmt --all` was skipped is a red CI run over whitespace.
 
-Run them on the **workspace**, not just the crate you touched: a change that is
-locally correct while breaking something elsewhere is the whole reason the rest
-of the suite exists.
+Between review rounds they are the light gate (Coder and reviewer, below), with
+clippy and the tests scoped to the crates the change touches (`-p <crate>`). The
+full gate before the push runs them on the **workspace**, not just the crate you
+touched: a change that is locally correct while breaking something elsewhere is
+the whole reason the rest of the suite exists.
 
 `cargo` here runs through a wrapper that **indents** its `error:` lines, so
 `grep -E '^error'` reports a false pass. Read the summary line it prints.
@@ -220,8 +221,8 @@ User says "**BCTP**", execute in order:
    Then **update dependencies** to their latest compatible releases with the
    project's own manager (`cargo update`, `npm update`, `uv lock --upgrade`,
    `poetry update`, `composer update`, `go get -u ./... && go mod tidy`), and
-   run the project's formatter, linter and tests again. A new major version is
-   its own change, not part of a cut; note any that are waiting in the backlog.
+   run the full gate again (Coder and reviewer). A new major version is its own
+   change, not part of a cut; note any that are waiting in the backlog.
 
 2. **Update CHANGELOG** before committing. If `CHANGELOG.md` (or equivalent:
    `CHANGES.md`, `HISTORY.md`, `RELEASES.md`) exists in the repo:
@@ -931,8 +932,8 @@ Briefing them and reading what comes back:
 refactor, a test, a script, a CI workflow. The coder writes the change, a
 reviewer that did not write it reads it, the coder fixes everything the review
 found, and the reviewer reads it again. **The code is done only when a review
-finds no more blockers and no more nits.** Until then it is not pushed and not
-reported as done.
+finds no more blockers and no more nits, and the full gate is green on the tree
+that review read.** Until then it is not pushed and not reported as done.
 
 - **The coder** is the write agent, or the main session when it writes the
   change itself. **The reviewer** is a read-only sub-agent, within the caps in
@@ -952,18 +953,26 @@ reported as done.
   reviewer with the evidence, and is closed when the reviewer agrees or the user
   decides; it is never dropped silently. One the user declines goes in the
   backlog, under considered and declined.
-- **Every round, the coder runs the gate** (formatter, linter, tests) before the
-  change goes back, and **the reviewer reads the whole change again**, not just
-  the fixes: it checks that each earlier finding was fixed and looks for what
-  the fixes broke.
+- **Every round, the coder runs a light gate** before the change goes back: the
+  formatter, plus the linter and the tests scoped to the packages the change
+  touches.
+- **The full gate runs on the final tree only, not every round**, before the
+  slice is pushed: what CI runs, as far as it runs on this machine — the
+  formatter check, the linter over the whole repo, the whole test suite, and any
+  docs build (the project's full formatter, linter and tests where there is no
+  CI). A failure there sends the change back into the loop, and the full gate
+  runs again on the tree that comes out of it.
+- **Every round, the reviewer reads the whole change again**, not just the
+  fixes: it checks that each earlier finding was fixed and looks for what the
+  fixes broke.
 - **A loop that stops converging goes to the user.** The same finding coming
   back, or each round turning up as much as the last, says the approach is
   wrong, not the details: stop and say what keeps recurring.
 - **Where the harness cannot start a sub-agent**, reviewing your own diff is not
   the loop. Say plainly that the change was not independently reviewed.
 
-Report how it ended: that the last review found nothing, and anything the user
-declined.
+Report how it ended: that the last review found nothing, the full gate's result
+on that tree, and anything the user declined.
 
 ## Starting a Claude session
 
@@ -1158,6 +1167,27 @@ gigabytes on its own. Nothing else on the machine removes them.
 - **Who:** build output is the main session's to clean, never a sub-agent's: a
   clean is a repo-wide command, which the Agents rules keep out of a write
   agent's brief. Temporary files are deleted by whoever made them (below).
+
+**Reuse one checkout per stream of work, with incremental builds left on.** A
+fresh worktree or clone per slice starts every build cold, which costs minutes
+and, for a Rust workspace, tens of gigabytes; don't turn incremental compilation
+off locally (`CARGO_INCREMENTAL=0`) to save space either. Between slices, once
+the last one is pushed, `git status` is clean and no sub-agent is working in the
+tree, run `git fetch` and start the next slice from the remote default branch in
+the same checkout (`git symbolic-ref --short refs/remotes/origin/HEAD` prints
+`origin/<default>`; if it fails, run `git remote set-head origin --auto` first):
+
+- **Where work goes through branches:**
+  `git switch --no-track -c <branch> origin/<default>`, and push it the first
+  time with `git push -u origin <branch>`. Without `--no-track` the new branch's
+  upstream is the default branch, so `@{u}` names the wrong commit and a plain
+  `git push` can go to the default branch. Until that first push there is no
+  `@{u}`, so the attribution check reads `origin/<default>..HEAD` instead.
+- **Where work lands on the default branch:** `git switch <default>`, then
+  `git pull --ff-only`.
+
+A stream of slices is one task for the When bullet above, so its build output is
+cleaned when the stream or the session ends, not between slices.
 
 **Big temporary files go under `~/.cache`, never `/tmp`.** On many Linux
 machines `/tmp` is a tmpfs backed by RAM (`findmnt -n -o FSTYPE /tmp` prints

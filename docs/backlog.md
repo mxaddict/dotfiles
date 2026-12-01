@@ -297,6 +297,13 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `mktemp -d`, whose name the agent has to copy into the `rm` by hand. That
   works in practice; the section could say so. Raised by the review of the
   `/tmp` rule.
+- **Rust contradicts Agents on `cargo fmt --all`.** The Rust section says to run
+  `cargo fmt --all` every time, and the coder is often the write agent, while
+  Agents says a write agent never runs `cargo fmt --all` and scopes the
+  formatter to its own files. One should name the other as the exception (for
+  example, the write agent runs `rustfmt` on its files and the main session runs
+  `cargo fmt --all` in the full gate). The conflict predates the light gate
+  change; raised by its review.
 
 ## CI
 
