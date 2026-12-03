@@ -21,7 +21,8 @@ parsed=$(printf '%s' "$input" | jq -r '
       | (.model.effort // "") as $e
       | if ($e != "" and $m != "") then ($m | sub("\\s*\\((?i:low|medium|high|xhigh|max)\\)$"; "")) else $m end
     ),
-    (.model.effort // "")
+    (.model.effort // ""),
+    (.product // "")
   ] | join("\n")
 ' 2>/dev/null | tr -d '\r')
 
@@ -34,9 +35,17 @@ parsed=$(printf '%s' "$input" | jq -r '
     IFS= read -r max_ctx
     IFS= read -r model_name
     IFS= read -r effort
+    IFS= read -r product
 } <<EOF
 $parsed
 EOF
+
+# Claude Code omits effort from its statusline payload; read effortLevel from
+# its settings.json instead (respecting CLAUDE_CONFIG_DIR for ~/.claude-work).
+if [ -z "$effort" ] && [ "$product" != "antigravity" ]; then
+    claude_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+    effort=$(jq -r '.effortLevel // empty' "$claude_dir/settings.json" 2>/dev/null | tr -d '\r')
+fi
 
 branch=""
 home_short=""

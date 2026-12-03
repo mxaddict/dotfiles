@@ -267,9 +267,13 @@ dst = "${HOME}/.codex/AGENTS.md"
 src = ".config/agents/AGENTS.md"
 dst = "${HOME}/.gemini/config/AGENTS.md"
 
-# settings.json runs the statusline as `bash ~/.claude/statusline-command.sh`
-# from both config dirs, so one copy serves both; on Windows `bash` is Git
-# Bash's, and the script needs jq (the core group).
+# Shared statusline script used by Claude Code (both ~/.claude and
+# ~/.claude-work) and Antigravity CLI, invoked via `sh` so Windows uses Git for
+# Windows's scoop sh.exe shim rather than WSL's bash.exe. Needs jq (core group).
+[[link]]
+src = ".config/agents/statusline-command.sh"
+dst = "${XDG_CONFIG}/agents/statusline-command.sh"
+
 [[link]]
 src = ".claude/settings.json"
 dst = "${HOME}/.claude/settings.json"
@@ -278,13 +282,9 @@ dst = "${HOME}/.claude/settings.json"
 src = ".claude/settings.json"
 dst = "${HOME}/.claude-work/settings.json"
 
-[[link]]
-src = ".claude/statusline-command.sh"
-dst = "${HOME}/.claude/statusline-command.sh"
-
 # Antigravity CLI (agy): shared settings (passed via --settings in the shell
 # wrappers so ~/.gemini/antigravity-cli/settings.json stays machine-local for
-# trustedWorkspaces and runtime state), keybindings, and custom statusline.
+# trustedWorkspaces and runtime state) and keybindings.
 [[link]]
 src = ".gemini/antigravity-cli/keybindings.json"
 dst = "${HOME}/.gemini/antigravity-cli/keybindings.json"
@@ -292,10 +292,6 @@ dst = "${HOME}/.gemini/antigravity-cli/keybindings.json"
 [[link]]
 src = ".gemini/antigravity-cli/shared-settings.json"
 dst = "${HOME}/.gemini/antigravity-cli/shared-settings.json"
-
-[[link]]
-src = ".gemini/antigravity-cli/statusline-command.sh"
-dst = "${HOME}/.gemini/antigravity-cli/statusline-command.sh"
 
 # --- Windows Terminal ---
 # Only settings.json: the state.json beside it is runtime state Terminal writes

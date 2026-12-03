@@ -1,5 +1,4 @@
 !.claude/settings.json
-!.claude/statusline-command.sh
 !.codex/config.toml
 !.config/opencode/opencode.json
 !.config/opencode/package-lock.json
@@ -37,7 +36,6 @@
 .gemini/antigravity-cli/*
 !.gemini/antigravity-cli/keybindings.json
 !.gemini/antigravity-cli/shared-settings.json
-!.gemini/antigravity-cli/statusline-command.sh
 .gitconfig.local
 .local/bin/acli
 .local/bin/claude
