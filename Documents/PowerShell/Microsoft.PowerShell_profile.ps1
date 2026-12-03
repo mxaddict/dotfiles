@@ -221,9 +221,14 @@ if (Test-Command bat) {
 # Hrdr default: skip perms
 function hrdr { & (Get-Command hrdr -CommandType Application -TotalCount 1) --yolo @args }
 
-# Codex default: skip approvals and sandbox
+# Codex default: skip approvals/sandbox and apply shared status line without
+# clobbering machine-local [projects.*] entries in ~/.codex/config.toml.
 function codex {
-    & (Get-Command codex -CommandType Application -TotalCount 1) --dangerously-bypass-approvals-and-sandbox @args
+    & (Get-Command codex -CommandType Application -TotalCount 1) `
+        --dangerously-bypass-approvals-and-sandbox `
+        -c 'tui.status_line=["current-dir","git-branch","total-input-tokens","total-output-tokens","context-used","context-window-size","model-with-reasoning"]' `
+        -c 'tui.status_line_use_colors=true' `
+        @args
 }
 
 # Claude default: skip perms

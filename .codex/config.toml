@@ -15,7 +15,15 @@ base_url = "http://localhost:11434/v1/"
 [tui]
 animations = false
 theme = "nord"
-status_line = ["model-with-reasoning", "current-dir", "thread-name", "weekly-limit"]
+status_line = [
+    "current-dir",
+    "git-branch",
+    "total-input-tokens",
+    "total-output-tokens",
+    "context-used",
+    "context-window-size",
+    "model-with-reasoning",
+]
 status_line_use_colors = true
 
 [tui.model_availability_nux]

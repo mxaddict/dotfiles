@@ -87,9 +87,13 @@ function hrdr
     command hrdr --yolo $argv
 end
 
-# Codex default: skip approvals and sandbox
+# Codex default: skip approvals/sandbox and apply shared status line without
+# clobbering machine-local [projects.*] entries in ~/.codex/config.toml.
 function codex
-    command codex --dangerously-bypass-approvals-and-sandbox $argv
+    command codex --dangerously-bypass-approvals-and-sandbox \
+        -c 'tui.status_line=["current-dir","git-branch","total-input-tokens","total-output-tokens","context-used","context-window-size","model-with-reasoning"]' \
+        -c 'tui.status_line_use_colors=true' \
+        $argv
 end
 
 # Claude default: skip perms
