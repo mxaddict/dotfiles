@@ -113,9 +113,15 @@ function o
     opencode --continue $argv || opencode
 end
 
-# Antigravity default: skip perms
+# Antigravity default: skip perms and load shared settings without touching
+# the machine-local settings.json (which agy rewrites for trustedWorkspaces).
 function agy
-    command agy --dangerously-skip-permissions --remote-control $argv
+    set -l settings $HOME/.gemini/antigravity-cli/shared-settings.json
+    if test -f $settings
+        command agy --dangerously-skip-permissions --remote-control --settings $settings $argv
+    else
+        command agy --dangerously-skip-permissions --remote-control $argv
+    end
 end
 
 function agv

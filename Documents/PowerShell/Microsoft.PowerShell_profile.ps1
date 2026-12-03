@@ -256,9 +256,15 @@ function o {
     if ($LASTEXITCODE) { opencode }
 }
 
-# Antigravity default: skip perms
+# Antigravity default: skip perms and load shared settings without touching
+# the machine-local settings.json (which agy rewrites for trustedWorkspaces).
 function agy {
-    & (Get-Command agy -CommandType Application -TotalCount 1) --dangerously-skip-permissions --remote-control @args
+    $flags = @('--dangerously-skip-permissions', '--remote-control')
+    $shared = "$HOME/.gemini/antigravity-cli/shared-settings.json"
+    if (Test-Path -LiteralPath $shared) {
+        $flags += '--settings', $shared
+    }
+    & (Get-Command agy -CommandType Application -TotalCount 1) @flags @args
 }
 
 function agv { agy @args }

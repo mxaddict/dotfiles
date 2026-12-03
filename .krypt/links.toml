@@ -282,14 +282,16 @@ dst = "${HOME}/.claude-work/settings.json"
 src = ".claude/statusline-command.sh"
 dst = "${HOME}/.claude/statusline-command.sh"
 
-# Antigravity CLI (agy): settings, keybindings, and custom statusline script.
+# Antigravity CLI (agy): shared settings (passed via --settings in the shell
+# wrappers so ~/.gemini/antigravity-cli/settings.json stays machine-local for
+# trustedWorkspaces and runtime state), keybindings, and custom statusline.
 [[link]]
 src = ".gemini/antigravity-cli/keybindings.json"
 dst = "${HOME}/.gemini/antigravity-cli/keybindings.json"
 
 [[link]]
-src = ".gemini/antigravity-cli/settings.json"
-dst = "${HOME}/.gemini/antigravity-cli/settings.json"
+src = ".gemini/antigravity-cli/shared-settings.json"
+dst = "${HOME}/.gemini/antigravity-cli/shared-settings.json"
 
 [[link]]
 src = ".gemini/antigravity-cli/statusline-command.sh"

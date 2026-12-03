@@ -36,7 +36,7 @@
 !.gemini/antigravity-cli/
 .gemini/antigravity-cli/*
 !.gemini/antigravity-cli/keybindings.json
-!.gemini/antigravity-cli/settings.json
+!.gemini/antigravity-cli/shared-settings.json
 !.gemini/antigravity-cli/statusline-command.sh
 .gitconfig.local
 .local/bin/acli
