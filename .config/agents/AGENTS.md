@@ -35,11 +35,16 @@ host, CI and anyone who fetched it in between keep the old copy. Before every
 `git push` and PR creation, read what is about to go out:
 
 ```bash
-git log @{u}..HEAD --format=%B | grep -inE 'claude-session|claude\.ai/code|co-authored-by:.*(claude|anthropic|codex|openai|opencode)|generated with'
+base=$(git rev-parse --verify -q @{u} || git rev-parse --verify -q origin/HEAD || git rev-parse --verify -q origin/main || git rev-parse --verify origin/master) &&
+  msgs=$(git log "$base..HEAD" --format=%B) &&
+  printf '%s\n' "$msgs" | grep -inE 'claude-session|claude\.ai/code|co-authored-by:.*(claude|anthropic|codex|openai|opencode|gemini|antigravity)|generated with'
 ```
 
 Any hit is a stop: amend or reword the local commits first. The message ends
-with its last real paragraph — no trailer block at all.
+with its last real paragraph — no trailer block at all. An error resolving
+`base` or running `git log` is also a stop (fix the ref check first rather than
+reading empty `grep` output as clean), while no `grep` output after a clean
+`git log` means clean.
 
 **The rule covers only work we make, not other people's.** Commits, PRs,
 comments and releases written by someone else — a contributor's PR, an upstream
@@ -137,12 +142,14 @@ landing on the default branch:
    commit it to a temporary branch, push that branch, and add a
    `docs/backlog.md` entry naming the branch, the state the work is in and what
    is left, so it can be picked up later. This is an exception to a repo's "keep
-   all work on the default branch" rule: the branch is a parking place, not a
-   delivery. **The backlog entry goes where the backlog normally lives, not on
-   the parked branch:** in a repo that works on its default branch, commit and
-   push the entry there, so the next session sees it without knowing the branch
-   exists. Where `docs/backlog.md` is not tracked (most likely gitignored),
-   write the entry into the local copy.
+   all work on the default branch" rule, and an exception to not pushing
+   unfinished work (Coder and reviewer, below): the branch is a parking place,
+   not a delivery, and never lands on the default branch or counts as done.
+   **The backlog entry goes where the backlog normally lives, not on the parked
+   branch:** in a repo that works on its default branch, commit and push the
+   entry there, so the next session sees it without knowing the branch exists.
+   Where `docs/backlog.md` is not tracked (most likely gitignored), write the
+   entry into the local copy.
 4. **Do not wait on CI for what was just pushed.** A wrap-up means the user is
    leaving: say which runs are still owed a verdict, note them in the backlog,
    and go straight on.
@@ -156,8 +163,8 @@ landing on the default branch:
 [mxaddict/dotfiles](https://github.com/mxaddict/dotfiles) repo by
 [krypt](https://github.com/kryptic-sh/krypt).** This file is one of them: its
 source is `.config/agents/AGENTS.md`, copied to `~/.claude/CLAUDE.md`,
-`~/.claude-work/CLAUDE.md`, `~/.codex/AGENTS.md` and
-`~/.config/opencode/AGENTS.md`. `.krypt/links.toml` maps every source to its
+`~/.claude-work/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`
+and `~/.gemini/config/AGENTS.md`. `.krypt/links.toml` maps every source to its
 destinations.
 
 **Change the repo, never the deployed copy.** An edit made in place never
@@ -179,17 +186,35 @@ same repo (`~/.config/nvim`, `~/.local/bin`), so krypt writes through them into
 that clone's tracked files; keep it fast-forwarded, or those writes show up
 there as uncommitted changes.
 
+**Keep global agent rules machine-agnostic.** Shared rule files tracked in this
+repo (`.config/agents/AGENTS.md`, `.gemini/config/rules/*` and any other global
+rule files) must stay machine-agnostic so anyone using the dotfiles repo on any
+OS or machine can use them unchanged. Never hardcode usernames, absolute home or
+machine paths, hostnames or machine-local state in them; use `$HOME` / `~`,
+repo-relative paths or tool-resolved paths instead. Concrete paths appear only
+when clearly labeled as examples (like `~/Projects/mxaddict/dotfiles` above),
+and machine-local settings stay in untracked per-machine files.
+
 ## Rust
 
 Rust project changes → always run `cargo clippy --all-targets -- -D warnings`,
-`cargo fmt --all`, `cargo test` after. All three, every time — clippy and the
-tests green while `cargo fmt --all` was skipped is a red CI run over whitespace.
+`cargo fmt --all` (or `rustfmt --edition <edition> <files>` in a write
+sub-agent) and `cargo test` after. All three, every time — clippy and the tests
+green while formatting was skipped is a red CI run over whitespace.
 
-Between review rounds they are the light gate (Coder and reviewer, below), with
-clippy and the tests scoped to the crates the change touches (`-p <crate>`). The
-full gate before the push runs them on the **workspace**, not just the crate you
-touched: a change that is locally correct while breaking something elsewhere is
-the whole reason the rest of the suite exists.
+Between review rounds they are the light gate (Coder and reviewer, below):
+clippy and the tests are scoped to the crates the change touches (`-p <crate>`),
+and a write sub-agent formats only the `.rs` files it touched with
+`rustfmt --edition <edition> <files>` (matching `edition` in the crate's
+`Cargo.toml`, since standalone `rustfmt` otherwise defaults to `2015`; note that
+passing a module root such as `lib.rs`, `main.rs` or `mod.rs` also formats its
+out-of-line `mod` children on disk) rather than running `cargo fmt --all`, which
+Agents (below) forbids write sub-agents from running repo-wide. The main session
+runs `cargo fmt --all` across the workspace in the full gate before pushing (and
+when working directly without sub-agents), and runs clippy and the tests across
+the **workspace**, not just the crate you touched: a change that is locally
+correct while breaking something elsewhere is the whole reason the rest of the
+suite exists.
 
 `cargo` here runs through a wrapper that **indents** its `error:` lines, so
 `grep -E '^error'` reports a false pass. Read the summary line it prints.
@@ -723,7 +748,10 @@ of a variable, a glob, or command output — `rm -rf "$DIR"`, `rm -rf "$DIR"/*`,
 nothing, so `rm -rf "$DIR"/*` runs as `rm -rf /*`, and a glob deletes what it
 matches when it runs, not what you checked when you wrote it. **One command must
 never both choose the victims and kill them** — run the `ls`/glob alone, read
-the list, then delete by name.
+the list, then delete by name. For a generated temporary directory (such as
+`mktemp -d` in Disk space, below), print the path it created, read it, and pass
+that literal path to `rm -r` (or `rm -rf` when it holds read-only files such as
+`.git/objects`) rather than `rm -rf "$DIR"`.
 
 **Look before you restore.** `git restore -- <file>` restores from the INDEX, so
 a staged edit survives and the file is not back at HEAD;
@@ -882,7 +910,10 @@ Whether one or several are running:
 - **A write agent must not run anything repo-wide.** `cargo fmt --all`, a
   codemod, `git checkout`/`restore`/`stash`: each rewrites files outside its
   brief, including the parent's work in progress, and what they discard is not
-  recoverable. Scope the formatter to that task's own files.
+  recoverable. Scope the formatter to that task's own files (for Rust,
+  `rustfmt --edition <edition> <files>` matching `edition` in `Cargo.toml`,
+  keeping in mind that a module root like `lib.rs`, `main.rs` or `mod.rs` also
+  formats its out-of-line `mod` children on disk; see Rust, above).
 - **Commit each cluster before briefing the next.** Work left uncommitted while
   the next task runs is work the next task can walk over.
 - **Don't send fixes to a write agent while your own verification run is using
@@ -922,7 +953,11 @@ refactor, a test, a script, a CI workflow. The coder writes the change, a
 reviewer that did not write it reads it, the coder fixes everything the review
 found, and the reviewer reads it again. **The code is done only when a review
 finds no more blockers and no more nits, and the full gate is green on the tree
-that review read.** Until then it is not pushed and not reported as done.
+that review read.** Until then it is not pushed and not reported as done; the
+exceptions are parking an in-progress slice on a temporary branch during a
+wrap-up (Wrapping up, above) and handing a coordination branch between sessions
+or machines for checking (Pushing, above), neither of which lands on the default
+branch or counts as done.
 
 - **The coder** is the write agent, or the main session when it writes the
   change itself. **The reviewer** is a read-only sub-agent, within the caps in
