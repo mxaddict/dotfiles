@@ -267,6 +267,11 @@ dst = "${HOME}/.codex/AGENTS.md"
 src = ".config/agents/AGENTS.md"
 dst = "${HOME}/.gemini/config/AGENTS.md"
 
+# Global rules for Antigravity, deployed alongside AGENTS.md.
+[[link]]
+src_glob = ".gemini/config/rules/**/*"
+dst = "${HOME}/.gemini/config/rules/"
+
 # Shared statusline script used by Claude Code (both ~/.claude and
 # ~/.claude-work) and Antigravity CLI, invoked via `sh` so Windows uses Git for
 # Windows's scoop sh.exe shim rather than WSL's bash.exe. Needs jq (core group).

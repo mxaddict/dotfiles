@@ -36,6 +36,9 @@
 .gemini/antigravity-cli/*
 !.gemini/antigravity-cli/keybindings.json
 !.gemini/antigravity-cli/shared-settings.json
+!.gemini/config/
+.gemini/config/*
+!.gemini/config/rules/
 .gitconfig.local
 .local/bin/acli
 .local/bin/claude
