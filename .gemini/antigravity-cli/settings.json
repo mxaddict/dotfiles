@@ -2,8 +2,9 @@
   "$schema": "https://antigravity.google/schemas/v1/settings.json",
   "agentMode": "auto",
   "altScreenMode": "always",
-  "colorScheme": "dark",
+  "colorScheme": "tokyo night",
   "verbosity": "medium",
+  "trustedWorkspaces": ["C:\\Users\\sitem\\Projects\\mxaddict\\dotfiles"],
   "statusLine": {
     "type": "command",
     "command": "bash ~/.gemini/antigravity-cli/statusline-command.sh",
