@@ -103,6 +103,14 @@ usage() {
 windows=false
 [ -r "/proc/$$/winpid" ] && windows=true
 
+BASH_42=false
+if ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))); then
+    BASH_42=true
+fi
+
+PS_WIN_CACHE=false
+PS_WIN_SNAPSHOT=
+
 # The pid recorded for a liveness check: this process's own, which lives for
 # the whole job. On Windows it is the Windows pid, which means the same thing
 # to every MSYS runtime on the machine, not only the one that wrote it.
@@ -112,32 +120,70 @@ else
     SELF_PID=$$
 fi
 
-# proc_start PID: returns 0 when PID is running, printing its start time (empty
-# when that cannot be read), 1 when it is not, 2 when that cannot be told. The
-# start time reads the same to every caller whatever its locale or time zone,
-# so two readings of one process compare equal.
+# proc_start PID: sets REPLY to PID's start time (empty when that cannot be
+# read), returning 0 when PID is running, 1 when it is not, 2 when that cannot
+# be told. The start time reads the same to every caller whatever its locale or
+# time zone, so two readings of one process compare equal.
 proc_start() {
-    local out stat f
+    local out stat f line skip n i s
+    local -a cols
+    REPLY=
+    [ -n "$1" ] || return 1
     if $windows; then
         # `kill -0` (with or without -W) cannot see non-MSYS processes (pwsh),
         # so look the Windows pid up in ps -W: the fourth numeric column (a
         # status letter can lead), then STIME after TTY and UID.
-        out=$(LC_ALL=C TZ=UTC0 ps -W 2>/dev/null) || return 2
-        case $out in *WINPID*) ;; *) return 2 ;; esac
-        printf '%s\n' "$out" | awk -v p="$1" '
-            NR > 1 {
-                n = 0
-                for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/ && ++n == 4) break
-                if (n == 4 && $i == p) {
-                    s = $(i + 3)
-                    if (s !~ /:/) s = s " " $(i + 4)
-                    print s
-                    found = 1
-                    exit
-                }
-            }
-            END { exit !found }'
-        return
+        if $PS_WIN_CACHE; then
+            if [ -z "$PS_WIN_SNAPSHOT" ]; then
+                PS_WIN_SNAPSHOT=$(LC_ALL=C TZ=UTC0 ps -W 2>/dev/null) || PS_WIN_SNAPSHOT=__ERR__
+                case $PS_WIN_SNAPSHOT in
+                __ERR__ | *WINPID*) ;;
+                *) PS_WIN_SNAPSHOT=__ERR__ ;;
+                esac
+            fi
+            [ "$PS_WIN_SNAPSHOT" = __ERR__ ] && return 2
+            out=$PS_WIN_SNAPSHOT
+        else
+            out=$(LC_ALL=C TZ=UTC0 ps -W 2>/dev/null) || return 2
+            case $out in *WINPID*) ;; *) return 2 ;; esac
+        fi
+        skip=true
+        while IFS= read -r line || [ -n "$line" ]; do
+            if $skip; then
+                skip=false
+                continue
+            fi
+            line=${line%$'\r'}
+            case $line in
+            *"$1"*) ;;
+            *) continue ;;
+            esac
+            read -r -a cols <<<"$line"
+            n=0
+            i=0
+            while [ -n "${cols[i]:-}" ]; do
+                case ${cols[i]} in
+                '' | *[!0-9]*) ;;
+                *)
+                    n=$((n + 1))
+                    if [ "$n" -eq 4 ]; then
+                        if [ "${cols[i]}" = "$1" ]; then
+                            s=${cols[i + 3]:-}
+                            case $s in
+                            *:*) ;;
+                            *) [ -n "${cols[i + 4]:-}" ] && s="$s ${cols[i + 4]}" ;;
+                            esac
+                            REPLY=$s
+                            return 0
+                        fi
+                        break
+                    fi
+                    ;;
+                esac
+                i=$((i + 1))
+            done
+        done <<<"$out"
+        return 1
     fi
     if ! kill -0 "$1" 2>/dev/null; then
         # Refused for another user's process, which ps still lists.
@@ -149,9 +195,9 @@ proc_start() {
         # Field 22, starttime in clock ticks since boot, counted after the
         # command name (which may hold spaces) closes.
         read -r -a f <<<"${stat##*) }"
-        printf '%s\n' "${f[19]:-}"
+        REPLY=${f[19]:-}
     else
-        LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null
+        REPLY=$(LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null)
     fi
     return 0
 }
@@ -165,59 +211,254 @@ same_start() {
     return 1
 }
 
-host_name() { hostname 2>/dev/null || uname -n; }
-HOST=$(host_name)
+HOST=${HOSTNAME:-$(hostname 2>/dev/null || uname -n)}
 
 # Each $(...) forks, which costs tens of milliseconds on Windows: the helpers
-# called on every poll avoid it.
-now() { NOW=${EPOCHSECONDS:-$(date +%s)}; }
-
-# ISO-8601 local time with a colon in the offset (+08:00), from epoch seconds.
-iso() {
-    local s
-    s=$(date -d "@$1" +%Y-%m-%dT%H:%M:%S%z 2>/dev/null || date -r "$1" +%Y-%m-%dT%H:%M:%S%z)
-    printf '%s:%s\n' "${s%??}" "${s#"${s%??}"}"
+# called on every poll or hot path avoid it.
+now() {
+    if [ -n "${EPOCHSECONDS:-}" ]; then
+        NOW=$EPOCHSECONDS
+    elif $BASH_42; then
+        printf -v NOW '%(%s)T' -1
+    else
+        NOW=$(date +%s)
+    fi
 }
 
-# Prints the value of KEY in FILE (nothing when either is missing).
-field() {
+# iso_to VAR EPOCH: stores ISO-8601 local time with a colon in the offset
+# (+08:00), from epoch seconds, in VAR.
+iso_to() {
+    local out=$1 s
+    if $BASH_42; then
+        printf -v s '%(%Y-%m-%dT%H:%M:%S%z)T' "$2"
+    else
+        s=$(date -d "@$2" +%Y-%m-%dT%H:%M:%S%z 2>/dev/null || date -r "$2" +%Y-%m-%dT%H:%M:%S%z)
+    fi
+    printf -v "$out" '%s:%s' "${s%??}" "${s#"${s%??}"}"
+}
+
+# Sets REPLY to the value of KEY in FILE (empty when either is missing).
+field_get() {
     local line
+    REPLY=
     while IFS= read -r line || [ -n "$line" ]; do
         line=${line%$'\r'}
-        case $line in "$2="*)
-            printf '%s\n' "${line#"$2="}"
+        case $line in
+        "$2="*)
+            REPLY=${line#"$2="}
             return 0
             ;;
+        esac
+    done 2>/dev/null <"$1"
+    return 1
+}
+
+# read_entry FILE: loads all entry fields into E_* globals in one pass.
+E_ID='' E_AGENT='' E_SESSION='' E_HOST='' E_REPO='' E_WHAT='' E_COMMAND=''
+E_PID='' E_PID_START='' E_STARTED='' E_DRAINING='' E_DRAIN_UNTIL=''
+E_EXPIRES='' E_EXPIRES_EPOCH=''
+read_entry() {
+    local line
+    E_ID='' E_AGENT='' E_SESSION='' E_HOST='' E_REPO='' E_WHAT='' E_COMMAND=''
+    E_PID='' E_PID_START='' E_STARTED='' E_DRAINING='' E_DRAIN_UNTIL=''
+    E_EXPIRES='' E_EXPIRES_EPOCH=''
+    [ -r "$1" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        case $line in
+        id=*) E_ID=${line#id=} ;;
+        agent=*) E_AGENT=${line#agent=} ;;
+        session=*) E_SESSION=${line#session=} ;;
+        host=*) E_HOST=${line#host=} ;;
+        repo=*) E_REPO=${line#repo=} ;;
+        what=*) E_WHAT=${line#what=} ;;
+        command=*) E_COMMAND=${line#command=} ;;
+        pid=*) E_PID=${line#pid=} ;;
+        pid_start=*) E_PID_START=${line#pid_start=} ;;
+        started=*) E_STARTED=${line#started=} ;;
+        draining=*) E_DRAINING=${line#draining=} ;;
+        drain_until=*) E_DRAIN_UNTIL=${line#drain_until=} ;;
+        expires=*) E_EXPIRES=${line#expires=} ;;
+        expires_epoch=*) E_EXPIRES_EPOCH=${line#expires_epoch=} ;;
         esac
     done 2>/dev/null <"$1"
 }
 
 agent_name() {
     if [ -n "${AGENT_LOCK_AGENT:-}" ]; then
-        printf '%s\n' "$AGENT_LOCK_AGENT"
+        REPLY=$AGENT_LOCK_AGENT
     elif [ -n "${CLAUDECODE:-}" ]; then
-        echo claude
+        REPLY=claude
     else
-        printf '%s\n' "${USER:-${USERNAME:-unknown}}"
+        REPLY=${USER:-${USERNAME:-unknown}}
     fi
 }
 
-session_name() { printf '%s\n' "${AGENT_LOCK_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}"; }
+session_name() { REPLY=${AGENT_LOCK_SESSION:-${CLAUDE_CODE_SESSION_ID:--}}; }
 
-repo_name() {
+base_name() {
+    local p=$1
+    while :; do
+        case $p in
+        /) break ;;
+        */) p=${p%/} ;;
+        *) break ;;
+        esac
+    done
+    if [ "$p" = / ]; then
+        REPLY=/
+    else
+        REPLY=${p##*/}
+    fi
+}
+
+repo_name_from_url() {
+    local url=${1%.git} part1 part2 prefix
+    case $url in
+    */*)
+        part2=${url##*/}
+        prefix=${url%/*}
+        part1=${prefix##*[:/]}
+        if [ -n "$part1" ] && [ -n "$part2" ]; then
+            REPLY="$part1/$part2"
+            return
+        fi
+        ;;
+    esac
+    REPLY=$url
+}
+
+repo_name_git_fallback() {
     local url top
     if url=$(git remote get-url origin 2>/dev/null); then
-        printf '%s\n' "$url" | sed -E 's#\.git$##; s#^.*[:/]([^/:]+/[^/:]+)$#\1#'
+        repo_name_from_url "$url"
     elif top=$(git rev-parse --show-toplevel 2>/dev/null); then
-        basename "$top"
+        base_name "$top"
     else
-        basename "$PWD"
+        base_name "$PWD"
+    fi
+}
+
+resolve_git_path() {
+    local base=$1 p=$2
+    p=${p%$'\r'}
+    p=${p#"${p%%[![:space:]]*}"}
+    p=${p%"${p##*[![:space:]]}"}
+    case $p in
+    /* | [A-Za-z]:[/\\]*) REPLY=$p ;;
+    *) REPLY=${base%/}/$p ;;
+    esac
+}
+
+repo_name() {
+    local dir=$PWD base probe gitdir='' top='' commondir cfg line
+    local in_origin=false saw_include=false url=''
+    if [ -n "${GIT_DIR:-}${GIT_WORK_TREE:-}" ]; then
+        repo_name_git_fallback
+        return
+    fi
+    while :; do
+        case $dir in
+        /) base= ;;
+        */)
+            dir=${dir%/}
+            base=$dir
+            ;;
+        *) base=$dir ;;
+        esac
+        probe=$base/.git
+        if [ -d "$probe" ]; then
+            gitdir=$probe
+            top=${base:-/}
+            break
+        elif [ -f "$probe" ]; then
+            line=
+            IFS= read -r line 2>/dev/null <"$probe" || true
+            line=${line%$'\r'}
+            case $line in
+            gitdir:*)
+                resolve_git_path "${base:-/}" "${line#gitdir:}"
+                gitdir=$REPLY
+                top=${base:-/}
+                break
+                ;;
+            esac
+        fi
+        [ "$dir" = / ] && break
+        case $dir in
+        */*)
+            dir=${dir%/*}
+            [ -n "$dir" ] || dir=/
+            ;;
+        *) break ;;
+        esac
+    done
+
+    if [ -z "$gitdir" ] || [ -f "$gitdir/config.worktree" ]; then
+        repo_name_git_fallback
+        return
+    fi
+
+    cfg=$gitdir/config
+    if [ -f "$gitdir/commondir" ]; then
+        commondir=
+        IFS= read -r commondir 2>/dev/null <"$gitdir/commondir" || true
+        resolve_git_path "$gitdir" "$commondir"
+        commondir=$REPLY
+        [ -f "$commondir/config" ] && cfg=$commondir/config
+    fi
+
+    if [ -r "$cfg" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            line=${line%$'\r'}
+            line=${line#"${line%%[![:space:]]*}"}
+            case $line in
+            '' | '#'* | ';'*) continue ;;
+            '[remote "origin"]' | '[remote "origin"]'[[:space:]\;\#]*) in_origin=true ;;
+            '[include]'* | '[includeIf '* | '[INCLUDE]'* | '[INCLUDEIF '*)
+                in_origin=false
+                saw_include=true
+                ;;
+            '['*) in_origin=false ;;
+            *)
+                if $in_origin && [ -z "$url" ]; then
+                    case $line in
+                    [Uu][Rr][Ll]=* | [Uu][Rr][Ll][[:space:]]*=*)
+                        url=${line#*=}
+                        url=${url#"${url%%[![:space:]]*}"}
+                        url=${url%"${url##*[![:space:]]}"}
+                        case $url in
+                        \"*\")
+                            url=${url#\"}
+                            url=${url%\"}
+                            ;;
+                        esac
+                        ;;
+                    esac
+                fi
+                ;;
+            esac
+        done <"$cfg"
+    fi
+
+    if [ -n "$url" ]; then
+        repo_name_from_url "$url"
+    elif $saw_include; then
+        repo_name_git_fallback
+    else
+        base_name "$top"
     fi
 }
 
 new_id() {
-    printf '%s-%s-%s-%s\n' "$(date +%Y%m%dT%H%M%S)" "$HOST" "$SELF_PID" "$RANDOM" |
-        tr -c 'A-Za-z0-9._\n-' _
+    local ts raw
+    if $BASH_42; then
+        printf -v ts '%(%Y%m%dT%H%M%S)T' -1
+    else
+        ts=$(date +%Y%m%dT%H%M%S)
+    fi
+    raw="$ts-$HOST-$SELF_PID-$RANDOM"
+    LOCK_ID=${raw//[!A-Za-z0-9._-]/_}
 }
 
 # One key=value line. A value is flattened to one line, so a newline in it
@@ -227,119 +468,126 @@ kv() {
     printf '%s=%s\n' "$1" "${v//$'\r'/ }"
 }
 
-expiry_lines() {
-    kv expires "$(iso "$1")"
-    kv expires_epoch "$1"
-}
-
 # write_entry FILE WHAT EXPIRES_MIN COMMAND [draining]: this process's entry
 # for LOCK_ID, written to a temporary file and renamed into place, so a reader
 # never sees half an entry. `draining` marks a perf lock still waiting for the
 # jobs, with the time it gives up (DRAIN minutes on), also kept in DRAIN_UNTIL.
 write_entry() {
-    local file=$1 what=$2 minutes=$3 command=$4 t tmp
-    [ -n "${SELF_START+set}" ] || SELF_START=$(proc_start "$SELF_PID")
+    local file=$1 what=$2 minutes=$3 command=$4 t tmp agent session repo
+    local started drain_iso exp exp_iso
+    if [ -z "${SELF_START+set}" ]; then
+        proc_start "$SELF_PID"
+        SELF_START=$REPLY
+    fi
     now
     t=$NOW
+    agent_name
+    agent=$REPLY
+    session_name
+    session=$REPLY
+    repo_name
+    repo=$REPLY
+    iso_to started "$t"
+    exp=$((t + minutes * 60))
+    iso_to exp_iso "$exp"
     tmp=$STATE/tmp.$LOCK_ID
     {
         kv id "$LOCK_ID"
-        kv agent "$(agent_name)"
-        kv session "$(session_name)"
+        kv agent "$agent"
+        kv session "$session"
         kv host "$HOST"
-        kv repo "$(repo_name)"
+        kv repo "$repo"
         kv cwd "$PWD"
         kv what "$what"
         kv command "$command"
         kv pid "$SELF_PID"
         kv pid_start "$SELF_START"
-        kv started "$(iso "$t")"
+        kv started "$started"
         if [ "${5:-}" = draining ]; then
             DRAIN_UNTIL=$((t + DRAIN * 60))
+            iso_to drain_iso "$DRAIN_UNTIL"
             kv draining 1
-            kv drain_until "$(iso "$DRAIN_UNTIL")"
+            kv drain_until "$drain_iso"
         fi
-        expiry_lines $((t + minutes * 60))
+        kv expires "$exp_iso"
+        kv expires_epoch "$exp"
     } >"$tmp" && mv -f "$tmp" "$file"
 }
 
-# Sets STALE_REASON and returns 0 when FILE is past its expiry by the margin.
-# An entry with no readable expiry counts as expired: entries are renamed into
-# place whole, so that only happens to a damaged one.
-past_expiry() {
-    local exp
-    exp=$(field "$1" expires_epoch)
-    case $exp in
+# Sets STALE_REASON and returns 0 when the loaded entry is past its expiry by
+# the margin. An entry with no readable expiry counts as expired: entries are
+# renamed into place whole, so that only happens to a damaged one.
+past_expiry_entry() {
+    case $E_EXPIRES_EPOCH in
     '' | *[!0-9]*)
         STALE_REASON="no expiry recorded"
         return 0
         ;;
     esac
     now
-    if [ "$NOW" -gt $((exp + STALE_MARGIN_MIN * 60)) ]; then
-        STALE_REASON="expired at $(field "$1" expires)"
+    if [ "$NOW" -gt $((E_EXPIRES_EPOCH + STALE_MARGIN_MIN * 60)) ]; then
+        STALE_REASON="expired at $E_EXPIRES"
         return 0
     fi
     return 1
 }
 
-# Sets STALE_REASON and returns 0 when FILE's process is gone: not running, or
-# its pid now another process's. Returns 1 while it may be alive, and for an
-# entry that recorded no pid.
-entry_dead() {
-    local pid start current
-    pid=$(field "$1" pid)
-    [ -n "$pid" ] || return 1
-    current=$(proc_start "$pid")
+# Sets STALE_REASON and returns 0 when the loaded entry's process is gone: not
+# running, or its pid now another process's. Returns 1 while it may be alive,
+# and for an entry that recorded no pid.
+entry_dead_entry() {
+    local current
+    [ -n "$E_PID" ] || return 1
+    proc_start "$E_PID"
     case $? in
     1)
-        STALE_REASON="pid $pid is gone"
+        STALE_REASON="pid $E_PID is gone"
         return 0
         ;;
     2) return 1 ;;
     esac
-    start=$(field "$1" pid_start)
-    same_start "$start" "$current" && return 1
-    STALE_REASON="pid $pid is now another process (started $current, not $start)"
+    current=$REPLY
+    same_start "$E_PID_START" "$current" && return 1
+    STALE_REASON="pid $E_PID is now another process (started $current, not $E_PID_START)"
     return 0
 }
 
-# Each sets STALE_REASON and returns 0 when the entry may be removed; the
-# header comment says why the two differ.
-job_stale() {
-    if [ -n "$(field "$1" pid)" ]; then
-        entry_dead "$1"
+# Each sets STALE_REASON and returns 0 when the loaded entry may be removed;
+# the header comment says why the two differ.
+job_stale_entry() {
+    if [ -n "$E_PID" ]; then
+        entry_dead_entry
         return
     fi
-    past_expiry "$1"
+    past_expiry_entry
 }
 
-perf_stale() {
-    entry_dead "$1" && return 0
-    [ "$(field "$1" draining)" = 1 ] && [ -n "$(field "$1" pid)" ] && return 1
-    past_expiry "$1"
+perf_stale_entry() {
+    entry_dead_entry && return 0
+    [ "$E_DRAINING" = 1 ] && [ -n "$E_PID" ] && return 1
+    past_expiry_entry
 }
 
-describe() {
-    local file=$1
-    printf '%s (%s, session %s) in %s on %s: %s' \
-        "$(field "$file" agent)" "$(field "$file" id)" "$(field "$file" session)" \
-        "$(field "$file" repo)" "$(field "$file" host)" "$(field "$file" what)"
+describe_entry() {
+    printf -v REPLY '%s (%s, session %s) in %s on %s: %s' \
+        "$E_AGENT" "$E_ID" "$E_SESSION" "$E_REPO" "$E_HOST" "$E_WHAT"
 }
 
 # How long a perf lock holds: while it drains, until the jobs are done or its
 # holder gives up; after that until its expiry, and past the margin anyone may
 # take it back.
-held_until() {
-    local exp
-    if [ "$(field "$1" draining)" = 1 ]; then
-        echo "while it waits for its jobs to drain (it gives up at $(field "$1" drain_until))"
+held_until_entry() {
+    local until
+    if [ "$E_DRAINING" = 1 ]; then
+        REPLY="while it waits for its jobs to drain (it gives up at $E_DRAIN_UNTIL)"
         return
     fi
-    exp=$(field "$1" expires_epoch)
-    case $exp in
-    '' | *[!0-9]*) echo "with no expiry recorded" ;;
-    *) echo "until $(field "$1" expires) (taken back after $(iso $((exp + STALE_MARGIN_MIN * 60))))" ;;
+    case $E_EXPIRES_EPOCH in
+    '' | *[!0-9]*) REPLY="with no expiry recorded" ;;
+    *)
+        iso_to until $((E_EXPIRES_EPOCH + STALE_MARGIN_MIN * 60))
+        REPLY="until $E_EXPIRES (taken back after $until)"
+        ;;
     esac
 }
 
@@ -368,10 +616,14 @@ mutex_unlock() {
 # Under the mutex: remove perf/ when it is stale. An empty perf/ is stale,
 # since its creator writes the owner before releasing the mutex.
 remove_perf_if_stale_locked() {
+    local desc
     [ -d "$PERF" ] || return 1
     if [ -f "$OWNER" ]; then
-        perf_stale "$OWNER" || return 1
-        log "removing stale perf lock of $(describe "$OWNER"): $STALE_REASON"
+        read_entry "$OWNER" || return 1
+        perf_stale_entry || return 1
+        describe_entry
+        desc=$REPLY
+        log "removing stale perf lock of $desc: $STALE_REASON"
     else
         log "removing a perf lock with no owner"
     fi
@@ -391,20 +643,27 @@ remove_perf_if_stale() {
 # Removes stale job files; prints the live ones. A file that vanished while it
 # was read was its job ending, not a stale entry.
 live_jobs() {
-    local f
+    local f desc
+    PS_WIN_CACHE=true
+    PS_WIN_SNAPSHOT=
     for f in "$JOBS"/*; do
         [ -f "$f" ] || continue
-        if job_stale "$f"; then
+        read_entry "$f" || continue
+        if job_stale_entry; then
             [ -f "$f" ] || continue
-            log "removing stale job $(describe "$f"): $STALE_REASON"
+            describe_entry
+            desc=$REPLY
+            log "removing stale job $desc: $STALE_REASON"
             rm -f "$f"
         else
             printf '%s\n' "$f"
         fi
     done
+    PS_WIN_CACHE=false
+    PS_WIN_SNAPSHOT=
 }
 
-ensure_dirs() { mkdir -p "$JOBS" || die "cannot create $JOBS"; }
+ensure_dirs() { [ -d "$JOBS" ] || mkdir -p "$JOBS" || die "cannot create $JOBS"; }
 
 # parse_opts DEFAULT_EXPIRES_MIN TAKES_DRAIN ARGS...: sets WHAT, EXPIRES, DRAIN
 # (only a measurement takes --drain) and ARGS, the command.
@@ -449,12 +708,22 @@ parse_opts() {
     done
 }
 
-quote_command() { printf '%q ' "$@" | sed 's/ $//'; }
+quote_command() {
+    if [ $# -eq 0 ]; then
+        REPLY=
+        return 0
+    fi
+    printf -v REPLY '%q ' "$@"
+    REPLY=${REPLY% }
+}
 
 # lost ID WHEN: says loudly that ID no longer holds the perf lock, and exits.
 lost() {
     local now_held=free
-    [ -f "$OWNER" ] && now_held="held by $(describe "$OWNER")"
+    if [ -f "$OWNER" ] && read_entry "$OWNER"; then
+        describe_entry
+        now_held="held by $REPLY"
+    fi
     log "LOST: perf lock $1 was taken from its holder $2 (the lock is now $now_held)"
     exit "$LOST_EXIT"
 }
@@ -487,12 +756,27 @@ trap_exits() {
 # Already covered: inside a registered job (a build script that wraps its own
 # steps), or inside the measurement that holds perf/.
 inside_job() { [ -n "${AGENT_LOCK_JOB_ID:-}" ] && [ -f "$JOBS/$AGENT_LOCK_JOB_ID" ]; }
-inside_perf() { [ -n "${AGENT_LOCK_PERF_ID:-}" ] && [ "$(field "$OWNER" id)" = "$AGENT_LOCK_PERF_ID" ]; }
+inside_perf() {
+    [ -n "${AGENT_LOCK_PERF_ID:-}" ] || return 1
+    field_get "$OWNER" id
+    [ "$REPLY" = "$AGENT_LOCK_PERF_ID" ]
+}
 
 # A measurement started from inside a job would wait for that job to drain,
 # which never happens while it waits.
 refuse_inside_job() {
     inside_job && die "a measurement inside job $AGENT_LOCK_JOB_ID would wait for that job forever"
+}
+
+wait_log_perf() {
+    local desc
+    read_entry "$OWNER" || return 1
+    [ "$1" != "$E_ID" ] || return 1
+    describe_entry
+    desc=$REPLY
+    held_until_entry
+    log "waiting: perf lock held by $desc $REPLY"
+    REPLY=$E_ID
 }
 
 cmd_job() {
@@ -504,20 +788,19 @@ cmd_job() {
     if inside_job || inside_perf; then
         exec "$@"
     fi
-    local waiting=
-    LOCK_ID=$(new_id)
+    local waiting='' cmd_q
+    new_id
     JOB_FILE=$JOBS/$LOCK_ID
     trap_exits
+    quote_command "$@"
+    cmd_q=$REPLY
     while :; do
-        write_entry "$JOB_FILE" "$WHAT" "$EXPIRES" "$(quote_command "$@")" ||
+        write_entry "$JOB_FILE" "$WHAT" "$EXPIRES" "$cmd_q" ||
             die "cannot write $JOB_FILE"
         [ -d "$PERF" ] || break
         rm -f "$JOB_FILE"
         remove_perf_if_stale && continue
-        if [ "$waiting" != "$(field "$OWNER" id)" ]; then
-            waiting=$(field "$OWNER" id)
-            log "waiting: perf lock held by $(describe "$OWNER") $(held_until "$OWNER")"
-        fi
+        wait_log_perf "$waiting" && waiting=$REPLY
         sleep "$POLL"
     done
     export AGENT_LOCK_JOB_ID=$LOCK_ID
@@ -527,7 +810,7 @@ cmd_job() {
 # Takes perf/ for LOCK_ID, marked as draining, waiting while someone else
 # holds it. PERF_ID is set once it is ours, for the exit trap to release.
 take_perf() {
-    local command=$1 waiting=
+    local command=$1 waiting=''
     while :; do
         mutex_lock
         remove_perf_if_stale_locked
@@ -542,10 +825,7 @@ take_perf() {
             die "cannot write $OWNER"
         fi
         mutex_unlock
-        if [ "$waiting" != "$(field "$OWNER" id)" ]; then
-            waiting=$(field "$OWNER" id)
-            log "waiting: perf lock held by $(describe "$OWNER") $(held_until "$OWNER")"
-        fi
+        wait_log_perf "$waiting" && waiting=$REPLY
         sleep "$POLL"
     done
 }
@@ -554,13 +834,15 @@ log_jobs() {
     local f
     while IFS= read -r f; do
         [ -f "$f" ] || continue
-        log "  $(describe "$f") [pid $(field "$f" pid)]"
+        read_entry "$f" || continue
+        describe_entry
+        log "  $REPLY [pid $E_PID]"
     done <<<"$1"
 }
 
 # Waits until no job runs; returns 1 when DRAIN_UNTIL passes first.
 drain_jobs() {
-    local jobs last=
+    local jobs last='' count _line drain_iso
     while :; do
         jobs=$(live_jobs)
         [ -n "$jobs" ] || return 0
@@ -572,7 +854,12 @@ drain_jobs() {
         fi
         if [ "$jobs" != "$last" ]; then
             last=$jobs
-            log "perf lock held; waiting for $(printf '%s\n' "$jobs" | wc -l | tr -d ' ') running job(s), until $(iso "$DRAIN_UNTIL") at most:"
+            count=0
+            while IFS= read -r _line; do
+                [ -n "$_line" ] && count=$((count + 1))
+            done <<<"$jobs"
+            iso_to drain_iso "$DRAIN_UNTIL"
+            log "perf lock held; waiting for $count running job(s), until $drain_iso at most:"
             log_jobs "$jobs"
         fi
         sleep "$POLL"
@@ -580,15 +867,31 @@ drain_jobs() {
 }
 
 # Under the mutex, while ID still owns perf/: replaces the owner's expiry with
-# one MINUTES from now and drops its lines matching DROP (an ERE). Returns 1
-# when ID no longer owns it, 2 when the owner could not be rewritten.
+# one MINUTES from now and drops expires* lines plus any EXTRA keys (drain for
+# draining|drain_until, pid for pid|pid_start). Returns 1 when ID no longer
+# owns it, 2 when the owner could not be rewritten.
 restamp_owner() {
-    local id=$1 minutes=$2 drop=$3 tmp expires
-    [ "$(field "$OWNER" id)" = "$id" ] || return 1
+    local id=$1 minutes=$2 drop=${3:-} tmp expires exp_iso line out=
+    field_get "$OWNER" id
+    [ "$REPLY" = "$id" ] || return 1
     now
     expires=$((NOW + minutes * 60))
+    iso_to exp_iso "$expires"
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        case $line in
+        expires*) continue ;;
+        draining* | drain_until*) [ "$drop" = drain ] && continue ;;
+        pid*) [ "$drop" = pid ] && continue ;;
+        esac
+        out+="$line"$'\n'
+    done <"$OWNER" || return 2
     tmp=$STATE/tmp.$id
-    if { grep -Ev "$drop" "$OWNER" && expiry_lines "$expires"; } >"$tmp" && mv -f "$tmp" "$OWNER"; then
+    if {
+        printf '%s' "$out"
+        kv expires "$exp_iso"
+        kv expires_epoch "$expires"
+    } >"$tmp" && mv -f "$tmp" "$OWNER"; then
         return 0
     fi
     rm -f "$tmp" 2>/dev/null
@@ -618,14 +921,15 @@ restamp_own() {
 # exit trap releases the lock.
 drain_then_measure() {
     drain_jobs || exit "$DRAIN_EXIT"
-    restamp_own '^(expires|draining|drain_until)' "while it waited for the jobs to drain; nothing was measured"
+    restamp_own drain "while it waited for the jobs to drain; nothing was measured"
 }
 
 # Releases perf/ only if ID still owns it.
 release_perf() {
     local id=$1
     mutex_lock
-    if [ "$(field "$OWNER" id)" = "$id" ]; then
+    field_get "$OWNER" id
+    if [ "$REPLY" = "$id" ]; then
         rm -f "$OWNER"
         rmdir "$PERF" 2>/dev/null
         mutex_unlock
@@ -641,9 +945,10 @@ cmd_perf() {
     set -- "${ARGS[@]}"
     inside_perf && exec "$@"
     refuse_inside_job
-    LOCK_ID=$(new_id)
+    new_id
     trap_exits
-    take_perf "$(quote_command "$@")"
+    quote_command "$@"
+    take_perf "$REPLY"
     drain_then_measure
     export AGENT_LOCK_PERF_ID=$LOCK_ID
     "$@"
@@ -659,14 +964,14 @@ cmd_perf_acquire() {
     [ ${#ARGS[@]} -eq 0 ] || usage
     inside_perf && die "already inside perf lock $AGENT_LOCK_PERF_ID"
     refuse_inside_job
-    LOCK_ID=$(new_id)
+    new_id
     trap_exits
     take_perf "perf-acquire"
     drain_then_measure
     # An id nobody received would hold the lock with no pid to free it: the
     # exit releases it instead.
     printf '%s\n' "$LOCK_ID" || die "cannot print the perf lock id; releasing the lock"
-    restamp_own '^(expires|pid)' "before its id was handed over"
+    restamp_own pid "before its id was handed over"
     # Held from here on: the exit must not release it.
     PERF_ID=
 }
@@ -680,11 +985,14 @@ cmd_perf_extend() {
     parse_opts "$PERF_EXPIRES_MIN" false "$@"
     [ ${#ARGS[@]} -eq 0 ] || usage
     mutex_lock
-    restamp_owner "$id" "$EXPIRES" '^expires'
+    restamp_owner "$id" "$EXPIRES"
     r=$?
     mutex_unlock
     case $r in
-    0) log "perf lock $id now expires at $(field "$OWNER" expires)" ;;
+    0)
+        field_get "$OWNER" expires
+        log "perf lock $id now expires at $REPLY"
+        ;;
     1) lost "$id" "before this extension: what it measured may come from a busy machine" ;;
     *) die "cannot rewrite $OWNER" ;;
     esac
@@ -697,31 +1005,41 @@ cmd_perf_release() {
 }
 
 cmd_status() {
-    local f n=0 stale=0 tag lines=
-    if [ -f "$OWNER" ]; then
+    local f n=0 stale=0 tag lines='' desc held
+    if [ -f "$OWNER" ] && read_entry "$OWNER"; then
         tag=
-        perf_stale "$OWNER" && tag=" [STALE: $STALE_REASON]"
-        echo "perf: held by $(describe "$OWNER")$tag"
-        echo "  since $(field "$OWNER" started), $(held_until "$OWNER"), pid $(field "$OWNER" pid)"
+        perf_stale_entry && tag=" [STALE: $STALE_REASON]"
+        describe_entry
+        desc=$REPLY
+        held_until_entry
+        held=$REPLY
+        echo "perf: held by $desc$tag"
+        echo "  since $E_STARTED, $held, pid $E_PID"
     elif [ -d "$PERF" ]; then
         echo "perf: being taken (no owner yet)"
     else
         echo "perf: free"
     fi
+    PS_WIN_CACHE=true
+    PS_WIN_SNAPSHOT=
     for f in "$JOBS"/*; do
         [ -f "$f" ] || continue
+        read_entry "$f" || continue
         tag=
-        if job_stale "$f"; then
+        if job_stale_entry; then
             tag=" [STALE: $STALE_REASON]"
             stale=$((stale + 1))
         else
             n=$((n + 1))
         fi
-        lines+="  - $(describe "$f")$tag
-    since $(field "$f" started), expires $(field "$f" expires), pid $(field "$f" pid)
-    \$ $(field "$f" command)
+        describe_entry
+        lines+="  - $REPLY$tag
+    since $E_STARTED, expires $E_EXPIRES, pid $E_PID
+    \$ $E_COMMAND
 "
     done
+    PS_WIN_CACHE=false
+    PS_WIN_SNAPSHOT=
     echo "jobs: $n running, $stale stale"
     printf '%s' "$lines"
 }

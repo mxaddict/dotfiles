@@ -247,15 +247,14 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
 - **PowerShell changes some arguments before `agent-lock.ps1` sees them:** bare
   numbers lose their spelling, a leading `--` is eaten, an array variable is
   comma-joined. The wrapper's header lists them; quoting avoids each.
-- **A call costs seconds on Windows, where every fork is slow.** Measured
-  2026-11-28 on the dev machine, at about 20% CPU with other sessions running:
-  `agent-lock job -- true` took 5.4 to 13.1 s over five runs,
-  `agent-lock status` 0.7 to 1.3 s, a bare `sed` 0.18 to 0.28 s. A `bash -x`
-  profile of one 7.6 s job put 2.1 s in `proc_start` (`ps -W`), 1.0 s in
-  `repo_name` (git), and 1.6 s in `kv` and `iso` writing the entry. Fewer forks
-  (one `ps -W` per call, the entry's fields from one `date`) would cut it;
-  antivirus as a cause is not checked. It is also why the suite's 30 s waits
-  flake on a loaded machine.
+- **Windows calls still pay for `ps -W` and MSYS2 startup, though fork overhead
+  was cut ~4x.** Measured 2026-12-04 on the dev machine after replacing the
+  per-call `hostname`, `date`, `tr`, `sed`, `git`, `awk`, and `$(field ...)`
+  forks with pure bash (caching one `ps -W` per `live_jobs`/`cmd_status` sweep):
+  `agent-lock job -- true` dropped from 1.75–1.88 s to 0.43–0.46 s over five
+  runs, and `agent-lock status` (idle) from 178–198 ms to 67–71 ms. Under heavy
+  load, MSYS2 process creation and `ps -W` can still push calls higher;
+  antivirus as a cause is not checked.
 - **One lock per home, not per machine:** WSL, containers and other users have
   their own `~/.cache/agent-locks` and do not see it. A state dir shared with
   another pid namespace (a container with `$HOME` bind-mounted, a network home
