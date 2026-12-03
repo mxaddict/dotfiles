@@ -32,6 +32,12 @@
 .config/qutebrowser/autoconfig.yml
 .config/qutebrowser/bookmarks/urls
 .config/qutebrowser/qsettings/QtProject.conf
+.gemini/*
+!.gemini/antigravity-cli/
+.gemini/antigravity-cli/*
+!.gemini/antigravity-cli/keybindings.json
+!.gemini/antigravity-cli/settings.json
+!.gemini/antigravity-cli/statusline-command.sh
 .gitconfig.local
 .local/bin/acli
 .local/bin/claude

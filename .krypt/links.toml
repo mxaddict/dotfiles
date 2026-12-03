@@ -263,6 +263,10 @@ dst = "${HOME}/.claude-work/CLAUDE.md"
 src = ".config/agents/AGENTS.md"
 dst = "${HOME}/.codex/AGENTS.md"
 
+[[link]]
+src = ".config/agents/AGENTS.md"
+dst = "${HOME}/.gemini/config/AGENTS.md"
+
 # settings.json runs the statusline as `bash ~/.claude/statusline-command.sh`
 # from both config dirs, so one copy serves both; on Windows `bash` is Git
 # Bash's, and the script needs jq (the core group).
@@ -277,6 +281,19 @@ dst = "${HOME}/.claude-work/settings.json"
 [[link]]
 src = ".claude/statusline-command.sh"
 dst = "${HOME}/.claude/statusline-command.sh"
+
+# Antigravity CLI (agy): settings, keybindings, and custom statusline script.
+[[link]]
+src = ".gemini/antigravity-cli/keybindings.json"
+dst = "${HOME}/.gemini/antigravity-cli/keybindings.json"
+
+[[link]]
+src = ".gemini/antigravity-cli/settings.json"
+dst = "${HOME}/.gemini/antigravity-cli/settings.json"
+
+[[link]]
+src = ".gemini/antigravity-cli/statusline-command.sh"
+dst = "${HOME}/.gemini/antigravity-cli/statusline-command.sh"
 
 # --- Windows Terminal ---
 # Only settings.json: the state.json beside it is runtime state Terminal writes

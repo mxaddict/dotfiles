@@ -1,0 +1,49 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/settings.json",
+  "agentMode": "auto",
+  "altScreenMode": "always",
+  "colorScheme": "dark",
+  "verbosity": "medium",
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.gemini/antigravity-cli/statusline-command.sh",
+    "enabled": true,
+    "padding": 0,
+    "stack_with_default": false
+  },
+  "permissions": {
+    "allow": [
+      "command(cargo build)",
+      "command(cargo check)",
+      "command(cargo clippy)",
+      "command(cargo fmt)",
+      "command(cargo run)",
+      "command(cargo test)",
+      "command(npm install)",
+      "command(npm run)",
+      "command(npx)",
+      "command(yarn)",
+      "command(pnpm)",
+      "command(quasar dev)",
+      "command(quasar build)",
+      "command(composer install)",
+      "command(composer update)",
+      "command(php artisan)",
+      "command(./vendor/bin/pest)",
+      "command(./vendor/bin/phpcs)",
+      "command(./composer)",
+      "command(./artisan)",
+      "command(prettier)",
+      "command(docker)",
+      "command(git status)",
+      "command(git diff)",
+      "command(git log)",
+      "command(git add)",
+      "command(git commit)",
+      "command(git push)",
+      "command(git branch)",
+      "command(git checkout)",
+      "command(git stash)"
+    ]
+  }
+}

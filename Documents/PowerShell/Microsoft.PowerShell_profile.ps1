@@ -256,6 +256,19 @@ function o {
     if ($LASTEXITCODE) { opencode }
 }
 
+# Antigravity default: skip perms
+function agy {
+    & (Get-Command agy -CommandType Application -TotalCount 1) --dangerously-skip-permissions --remote-control @args
+}
+
+function agv { agy @args }
+
+# Antigravity continue alias
+function a {
+    agy --continue @args
+    if ($LASTEXITCODE) { agy }
+}
+
 # Git typo
 function got {
     Write-Output 'Hey! Fat fingers!!!'

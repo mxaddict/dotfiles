@@ -113,6 +113,20 @@ function o
     opencode --continue $argv || opencode
 end
 
+# Antigravity default: skip perms
+function agy
+    command agy --dangerously-skip-permissions --remote-control $argv
+end
+
+function agv
+    agy $argv
+end
+
+# Antigravity continue alias
+function a
+    agy --continue $argv || agy
+end
+
 # Git typo
 function got
     echo "Hey! Fat fingers!!!"
