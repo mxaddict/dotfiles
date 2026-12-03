@@ -299,17 +299,6 @@ Defaults:
 
 - **cut** / **cut release** — alias for **BCTP**.
 
-<!-- hrdr:ignore-below -->
-
-<!--
-Everything below this marker is guidance hrdr already ships in its own prompt
-templates, so hrdr truncates the file here (crates/hrdr-agent/src/prompt.rs,
-`AGENTS_IGNORE_MARKER`) and reads only what is above. It stays in the file
-because the other harnesses that read AGENTS.md — Claude Code, Codex, opencode —
-do NOT ship it and still need it. Moving a section across this line is the only
-thing that decides which side gets it.
--->
-
 ## Staging Commits
 
 Always stage explicit files: `git add {file_name}` per file. Never `git add -A`,
