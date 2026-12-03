@@ -4,7 +4,6 @@
   "altScreenMode": "always",
   "colorScheme": "tokyo night",
   "verbosity": "medium",
-  "trustedWorkspaces": ["C:\\Users\\sitem\\Projects\\mxaddict\\dotfiles"],
   "statusLine": {
     "type": "command",
     "command": "bash ~/.gemini/antigravity-cli/statusline-command.sh",
