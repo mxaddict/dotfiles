@@ -6,7 +6,7 @@
   "statusLine": {
     "type": "command",
     "command": "sh ~/.config/agents/statusline-command.sh",
-    "enabled": true,
+    "enabled": false,
     "padding": 0,
     "stack_with_default": false
   },
