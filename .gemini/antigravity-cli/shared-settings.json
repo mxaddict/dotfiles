@@ -5,7 +5,7 @@
   "verbosity": "medium",
   "statusLine": {
     "type": "command",
-    "command": "bash ~/.gemini/antigravity-cli/statusline-command.sh",
+    "command": "sh ~/.gemini/antigravity-cli/statusline-command.sh",
     "enabled": true,
     "padding": 0,
     "stack_with_default": false
