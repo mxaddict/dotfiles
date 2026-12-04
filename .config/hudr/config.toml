@@ -5,10 +5,10 @@
 theme = "tokyonight"
 color = "auto"
 icons = "nerd"
+separator = " | "
 
 [layout]
 mode = "truncate"
-separator = " | "
 left = [
     "dir",
     "git",
