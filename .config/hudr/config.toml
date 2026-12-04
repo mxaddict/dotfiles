@@ -1,0 +1,27 @@
+# hudr — shared LLM statusline configuration
+# Deployed to ~/.config/hudr/config.toml by krypt.
+# Used by Antigravity CLI, Claude Code, hrdr, and `hudr codex sync`.
+
+theme = "tokyonight"
+color = "auto"
+icons = "nerd"
+
+[layout]
+mode = "truncate"
+separator = " | "
+left = [
+    "dir",
+    "git",
+    "tokens_in",
+    "tokens_out",
+    "context",
+    "model",
+    "effort",
+    "subagents",
+    "tasks",
+    "quota",
+]
+right = []
+
+[segments.dir]
+style = "basename"

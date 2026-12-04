@@ -237,6 +237,23 @@ when           = "post-update"
 run            = ["krypt", "deps", "--group", "kryptic"]
 ignore_failure = true
 
+# Sync Codex CLI's [tui].status_line in ~/.codex/config.toml from hudr's config
+# without touching machine-local [projects.*] entries. Runs after kryptic-deps
+# so hudr is already installed.
+[[hook]]
+name           = "hudr-codex-sync"
+when           = "post-setup"
+if             = "command_exists:hudr"
+run            = ["hudr", "codex", "sync"]
+ignore_failure = true
+
+[[hook]]
+name           = "hudr-codex-sync"
+when           = "post-update"
+if             = "command_exists:hudr"
+run            = ["hudr", "codex", "sync"]
+ignore_failure = true
+
 # The claude, codex and opencode CLIs (`krypt system agents` in
 # .krypt/commands.toml), installed by their own scripts so they update
 # themselves. A failed install does not stop an update.

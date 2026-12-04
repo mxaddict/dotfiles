@@ -39,7 +39,7 @@
   "hooks": {},
   "statusLine": {
     "type": "command",
-    "command": "sh ~/.config/agents/statusline-command.sh"
+    "command": "hudr"
   },
   "enabledPlugins": {
     "clangd-lsp@claude-plugins-official": true,

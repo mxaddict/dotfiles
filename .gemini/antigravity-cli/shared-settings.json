@@ -5,8 +5,8 @@
   "verbosity": "medium",
   "statusLine": {
     "type": "command",
-    "command": "sh ~/.config/agents/statusline-command.sh",
-    "enabled": false,
+    "command": "hudr",
+    "enabled": true,
     "padding": 0,
     "stack_with_default": false
   },
