@@ -507,8 +507,16 @@ function Invoke-Starship-PreCommand {
     }
 }
 
-# Load starship prompt
-if (Test-Command starship) {
+# Git for Windows' MSYS2 terminfo ships xterm-256color and screen-256color, not
+# tmux-256color (which tmxr sets as default-terminal), causing git's less pager
+# to warn "terminal is not fully functional" inside tmxr panes.
+if ($env:TERM -eq 'tmux-256color') {
+    $env:TERM = 'xterm-256color'
+}
+
+# Load starship prompt (skip under TERM=dumb, such as agent tool shells, where
+# starship prints an error on every command)
+if ((Test-Command starship) -and $env:TERM -ne 'dumb') {
     Invoke-Expression (& starship init powershell)
 }
 

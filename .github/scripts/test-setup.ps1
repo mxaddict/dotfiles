@@ -217,6 +217,15 @@ try {
             }
         } -args $profilePath
         if ($LASTEXITCODE -ne 0) { $failures.Add('PowerShell profile failed to load cleanly') }
+
+        $termOut = pwsh -NoProfile -NonInteractive -Command {
+            param($ProfilePath)
+            $ErrorActionPreference = 'Stop'
+            $env:TERM = 'tmux-256color'
+            . $ProfilePath
+            if ($env:TERM -ne 'xterm-256color') { throw "expected TERM=xterm-256color, got '$($env:TERM)'" }
+        } -args $profilePath 2>&1
+        if ($LASTEXITCODE -ne 0) { $failures.Add("PowerShell profile tmux-256color TERM fallback failed: $termOut") }
     }
 } finally {
     Pop-Location

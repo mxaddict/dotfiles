@@ -130,6 +130,49 @@ jobs:
           if ($sort -notlike '*\apps\uutils-coreutils\*\sort.exe') { throw "sort aliases $sort" }
           if (Get-Alias git -ErrorAction Ignore) { throw 'a non-coreutils shim was aliased' }
 
+      # Under TERM=dumb (e.g. agent tool shells), the profile must skip starship
+      # so starship does not print an error on every command; under tmxr's
+      # tmux-256color, it must rewrite TERM to xterm-256color (which Git for
+      # Windows' MSYS2 terminfo actually ships) and still initialize starship.
+      - name: The profile handles TERM=dumb and tmux-256color cleanly
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profilePath = (Resolve-Path './Documents/PowerShell/Microsoft.PowerShell_profile.ps1').Path
+
+          $dumbOut = pwsh -NoProfile -NonInteractive -Command {
+            param($p)
+            $ErrorActionPreference = 'Stop'
+            Remove-Item Env:STARSHIP_SHELL -ErrorAction Ignore
+            $env:TERM = 'dumb'
+            . $p
+            # Invoke prompt so reverting the guard actually triggers starship::print.
+            prompt | Out-Null
+            if ($env:STARSHIP_SHELL) {
+              throw "starship was initialized under TERM=dumb (STARSHIP_SHELL=$($env:STARSHIP_SHELL))"
+            }
+          } -args $profilePath 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "TERM=dumb profile load failed: $dumbOut" }
+          if (($dumbOut -join "`n") -match 'starship::print|TERM=dumb') {
+            throw "unexpected starship error under TERM=dumb: $dumbOut"
+          }
+
+          $tmuxOut = pwsh -NoProfile -NonInteractive -Command {
+            param($p)
+            $ErrorActionPreference = 'Stop'
+            Remove-Item Env:STARSHIP_SHELL -ErrorAction Ignore
+            $env:TERM = 'tmux-256color'
+            . $p
+            if ($env:TERM -ne 'xterm-256color') {
+              throw "expected TERM=xterm-256color, got '$($env:TERM)'"
+            }
+            if ($env:STARSHIP_SHELL -ne 'pwsh') {
+              throw "starship was not initialized after TERM=tmux-256color fallback (STARSHIP_SHELL='$($env:STARSHIP_SHELL)')"
+            }
+          } -args $profilePath 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "TERM=tmux-256color profile load failed: $tmuxOut" }
+
       # links.toml deploys tealdeer's config to ~/.config on macOS, as on
       # Linux; ask the tealdeer that core installed where it actually reads it.
       - name: tealdeer reads its config where macOS links it
