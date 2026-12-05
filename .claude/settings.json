@@ -60,6 +60,7 @@
   "editorMode": "normal",
   "verbose": false,
   "autoCompactEnabled": true,
+  "autoCompactWindow": 500000,
   "switchModelsOnFlag": false,
   "skipAutoPermissionPrompt": true
 }
