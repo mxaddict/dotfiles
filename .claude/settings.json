@@ -62,5 +62,6 @@
   "autoCompactEnabled": true,
   "autoCompactWindow": 500000,
   "switchModelsOnFlag": false,
-  "skipAutoPermissionPrompt": true
+  "skipAutoPermissionPrompt": true,
+  "model": "opus"
 }
