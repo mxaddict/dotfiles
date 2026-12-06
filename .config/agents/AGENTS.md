@@ -963,6 +963,14 @@ branch or counts as done.
   change itself. **The reviewer** is a read-only sub-agent, within the caps in
   Agents. Give it the brief and the diff, not your verdict on them, and name the
   failure modes that matter.
+- **Each slice gets a fresh coder and a fresh reviewer.** Start a new pair for
+  every slice, brief each from the plan, the backlog and the tree, and keep that
+  pair across the slice's review rounds only: the reviewer checks its own
+  earlier findings, the coder knows its own diff. Retire both once the slice is
+  pushed; never resume a finished slice's agent for the next one. A recycled
+  agent carries every earlier slice's context into each message, reviews code it
+  has already grown used to, which defeats the independent read the loop exists
+  for, and works from assumptions the tree has since moved past.
 - **Blockers and nits both go back to the coder.** A blocker makes the change
   wrong or unshippable: a bug, a failing or missing check, a test that cannot
   fail, a broken rule from this file. A nit is anything smaller: a name, a
