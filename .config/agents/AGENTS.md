@@ -951,13 +951,16 @@ Briefing them and reading what comes back:
 **Every code change goes through a coder–reviewer loop**: a feature, a fix, a
 refactor, a test, a script, a CI workflow. The coder writes the change, a
 reviewer that did not write it reads it, the coder fixes everything the review
-found, and the reviewer reads it again. **The code is done only when a review
-finds no more blockers and no more nits, and the full gate is green on the tree
-that review read.** Until then it is not pushed and not reported as done; the
-exceptions are parking an in-progress slice on a temporary branch during a
-wrap-up (Wrapping up, above) and handing a coordination branch between sessions
-or machines for checking (Pushing, above), neither of which lands on the default
-branch or counts as done.
+found, and the reviewer reads it again. **Agents are fresh per slice and the
+same within it:** one coder and one reviewer carry a slice through all its
+rounds, and once the slice is done both are dropped and the next slice starts
+with a new pair. **The code is done only when a review finds no more blockers
+and no more nits, and the full gate is green on the tree that review read.**
+Until then it is not pushed and not reported as done; the exceptions are parking
+an in-progress slice on a temporary branch during a wrap-up (Wrapping up, above)
+and handing a coordination branch between sessions or machines for checking
+(Pushing, above), neither of which lands on the default branch or counts as
+done.
 
 - **The coder** is the write agent, or the main session when it writes the
   change itself. **The reviewer** is a read-only sub-agent, within the caps in
