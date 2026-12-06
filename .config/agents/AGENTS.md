@@ -1089,7 +1089,8 @@ launched from the host (below). Heavy jobs register while they run and share the
 machine freely, any number at once. A measurement takes the perf lock, which
 stops new jobs from starting, and waits until the running ones have finished.
 The lock is the whole protocol: sessions do not message each other to pause, to
-reply "paused" or to say "done".
+reply "paused" or to say "done". In low compute mode (below) it also holds every
+job to a small CPU budget and refuses measurements.
 
 **Heavy work runs under `agent-lock job`:**
 
@@ -1161,15 +1162,87 @@ so, as do `perf-extend` and `perf-release` for its id: its numbers may come from
 a busy machine, so discard them and measure again.
 
 **Let `agent-lock` do the waiting**, never a loop over a process name.
-`agent-lock status` shows who holds the perf lock and which jobs are registered.
-Entries left by a dead process are cleared by the next measurement or by
-`agent-lock clean`; never delete files under `~/.cache/agent-locks` by hand. A
-sub-agent's brief that has it build or test says to run that under
+`agent-lock status` shows the mode, who holds the perf lock and which jobs are
+registered. Entries left by a dead process are cleared by the next measurement
+or by `agent-lock clean`; never delete files under `~/.cache/agent-locks` by
+hand. A sub-agent's brief that has it build or test says to run that under
 `agent-lock job`.
 
 A number taken without the perf lock is labelled with its load wherever it is
 written, or retaken under it; never compare figures from different measurement
 runs.
+
+## Low compute mode
+
+**Low compute mode (alias: gaming mode) gives the machine back to the user**
+while agents keep working in the background: they are gaming, or need the
+computer for other work. While it is on, every agent on the machine, in every
+harness, holds to **a couple of CPU cores between them (`LOW_COMPUTE_CPUS` in
+`agent-lock`) and no GPU work at all**.
+
+**It is machine state, not a session's: read it, never assume it.**
+`agent-lock mode` prints `low-compute` or `normal`, and it can change
+mid-session, so check it at the start of each slice and before each heavy
+command. Only the user switches it: on "low compute mode on" / "gaming mode on"
+(or off), run `agent-lock mode low-compute` / `agent-lock mode normal` and
+confirm with `agent-lock status`. Never turn it off yourself, even when it
+blocks the work.
+
+**`agent-lock job` enforces the CPU budget**, so heavy work keeps going through
+it as Performance measurements says. A job that starts while the mode is on runs
+its command at the lowest CPU priority, with the build tools' parallelism
+variables (`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`, `RAYON_NUM_THREADS`,
+`GOMAXPROCS`, `CMAKE_BUILD_PARALLEL_LEVEL`, and a `-j` added to `MAKEFLAGS`)
+capped at the budget. On Linux it is also pinned to the same CPUs as every other
+job, at the lowest best-effort I/O priority: jobs still run side by side, not
+one at a time, and share those cores. On macOS and Windows jobs are not pinned,
+and the job says so; there nothing stops several jobs from taking more cores
+between them, so start your next heavy job only once your last one has finished.
+Pass the tool's own parallelism flag at the same number where the job does not
+read those variables (jest's `--maxWorkers`, pytest-xdist's `-n`). A job that
+was already running when the mode came on keeps running as it started: stop your
+own, and start it again under the mode if it is still needed.
+
+**Not while it is on:**
+
+- GPU work of any kind: GPU tests, shader builds, model inference or training,
+  local models included. Nothing enforces this one; it is on you.
+- Performance measurements: `agent-lock perf` and `perf-acquire` refuse them
+  with the status `LOW_COMPUTE_EXIT` in `agent-lock` names, and one still
+  waiting for its lock gives up when the mode comes on. A number taken beside a
+  game would mean nothing anyway.
+- Workspace-wide builds, full test suites, fuzzers, benches, release builds,
+  container builds, large downloads or unpacks. The one exception is a slice's
+  full gate where CI cannot run it (CI runs the full gate, below).
+- Watchers and dev servers (`cargo watch`, `npm run dev`, `quasar dev`).
+- Raising the sub-agent caps. A sub-agent whose model runs remotely costs little
+  here, but its builds and tests share the same cores; one on a local model is
+  out entirely (model inference, above).
+
+**Pick work that fits the budget**, and run it through the coder–reviewer loop
+as usual:
+
+- Reviews, planning, backlog and docs, CI fixes, and changes to scripts or
+  config whose check is cheap.
+- Code in small packages whose light gate (the formatter on touched files, the
+  linter and tests scoped to the package) finishes in reasonable time on the
+  budget.
+- Leave the rest (workspace-wide refactors, anything whose only check is a GPU
+  or perf run) in the backlog marked as waiting for normal mode, rather than
+  starting it.
+
+**CI runs the full gate.** A slice still needs a green full gate on its final
+tree before it lands; in low compute mode that is CI's run, not a local one.
+Push the reviewed slice to a temporary work branch of our own, watch CI for that
+exact sha, and once every job is green, fast-forward the default branch to it
+(`git push origin <sha>:<default>`) and delete the work branch; if the default
+branch moved meanwhile, rebase and let CI run again. A red run sends the slice
+back into the loop as a local failure would. Where CI does not run on branch
+pushes, or the repo has none, run the full gate locally under `agent-lock job`,
+slowly, or leave the slice for normal mode.
+
+**Turning it off restarts nothing by itself:** work left for normal mode is in
+the backlog and starts as a new slice.
 
 ## Disk space
 

@@ -2,10 +2,11 @@
 # whose shell is PowerShell runs it: exit statuses and arguments arrive as
 # given (what PowerShell splits is joined back, as the wrapper's comment says),
 # a bare `--` is handled as that comment says, a job registered through it is
-# the same lock Git Bash sees, and a machine without Git for Windows gets a
-# clear error. Windows only, with Git for Windows on PATH; run it under each
-# PowerShell to check (7 as pwsh, 5.1 as powershell). The work directory is
-# removed when every check passes and kept, and named, when one fails.
+# the same lock Git Bash sees, low compute mode is set, caps a job and refuses a
+# measurement, and a machine without Git for Windows gets a clear error. Windows
+# only, with Git for Windows on PATH; run it under each PowerShell to check (7
+# as pwsh, 5.1 as powershell). The work directory is removed when every check
+# passes and kept, and named, when one fails.
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -28,6 +29,30 @@ $failures = [Collections.Generic.List[string]]::new()
 # cmd unconverted.
 & $wrapper job --what status -- cmd /c exit 5
 if ($LASTEXITCODE -ne 5) { $failures.Add("job -- cmd /c exit 5 exited $LASTEXITCODE, not 5") }
+
+# Low compute mode through the wrapper: set and read, a job started under it
+# sees the parallelism cap in place of the caller's, a measurement is refused
+# without running, and normal mode comes back. The job and the measurement log
+# to stderr, which must not stop this script.
+$modes = @(& $wrapper mode gaming; & $wrapper mode)
+$env:CARGO_BUILD_JOBS = '8'
+$ran = Join-Path $work 'perf.ran'
+$ErrorActionPreference = 'Continue'
+$jobs = @(& $wrapper job -- sh -c 'printf "%s\n" "$CARGO_BUILD_JOBS"' 2>$null)
+$jobCode = $LASTEXITCODE
+& $wrapper perf -- sh -c ': >"$0"' $ran 2>$null
+$perfCode = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+Remove-Item Env:CARGO_BUILD_JOBS
+$modes += @(& $wrapper mode normal; & $wrapper mode)
+if (($modes -join ',') -ne 'low-compute,low-compute,normal,normal') {
+    $failures.Add("mode through the wrapper printed [$($modes -join '] [')], not [low-compute] [low-compute] [normal] [normal]")
+}
+if ($jobCode -ne 0 -or ($jobs -join ',') -ne '2') {
+    $failures.Add("a job in low compute mode saw CARGO_BUILD_JOBS [$($jobs -join '] [')], not [2] (exit $jobCode)")
+}
+if ($perfCode -ne 5) { $failures.Add("perf in low compute mode exited $perfCode, not 5") }
+if (Test-Path -LiteralPath $ran) { $failures.Add('perf ran its command in low compute mode') }
 
 # Test-Arrived LABEL EXPECTED, after a command run through the wrapper wrote its
 # arguments to $out: they were EXPECTED. Each check types its arguments

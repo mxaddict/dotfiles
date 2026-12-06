@@ -3,11 +3,12 @@
 # excludes them and other measurements, entries a dead process left are cleaned
 # up while live ones are kept, a measurement's expiry counts from the end of
 # its drain, exits and signals release what was taken, a lost lock is reported,
-# nested calls do not deadlock, and status reads well. Each case runs in its
-# own state directory with a short poll. Runs in bash on Linux, macOS and
-# Windows (Git Bash). A case that cannot fail on this OS reports itself
-# skipped. The work directory is removed when every case passes and kept, and
-# named, when one fails.
+# nested calls do not deadlock, status reads well, and low compute mode is set
+# and read safely, limits the jobs that start under it and refuses
+# measurements. Each case runs in its own state directory with a short poll.
+# Runs in bash on Linux, macOS and Windows (Git Bash). A case that cannot fail
+# on this OS reports itself skipped. The work directory is removed when every
+# case passes and kept, and named, when one fails.
 #
 #   test-agent-lock.sh [AGENT-LOCK]   (default: .local/bin/agent-lock here)
 #
@@ -59,6 +60,27 @@ cat >"$nested" <<'EOF'
 "$GATE" "$1" || exit
 "$LOCK" job --what inner -- sh -c 'ls "$AGENT_LOCK_DIR/jobs" | wc -l | tr -d " " >"$M/$0.count"' "$1"
 EOF
+# Writes to $M/NAME.probe what a job's command was given: the parallelism
+# variables, its niceness (empty where `ps -o nice=` does not work: Git Bash's
+# ps has no -o), the CPUs it may run on and its I/O priority (where Linux tells
+# them), and on Windows the priority class Windows itself gives the process,
+# which the native programs it starts (cargo.exe) inherit.
+probe=$base/probe
+cat >"$probe" <<'EOF'
+#!/usr/bin/env bash
+out=$M/$1.probe
+for v in CARGO_BUILD_JOBS RUST_TEST_THREADS RAYON_NUM_THREADS GOMAXPROCS CMAKE_BUILD_PARALLEL_LEVEL MAKEFLAGS; do
+    printf '%s=%s\n' "$v" "${!v-unset}"
+done >"$out"
+printf 'nice=%s\n' "$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ')" >>"$out"
+[ -r /proc/self/status ] && sed -n 's/^Cpus_allowed_list:[[:space:]]*/cpus=/p' /proc/self/status >>"$out"
+command -v ionice >/dev/null && printf 'io=%s\n' "$(ionice -p $$)" >>"$out"
+if [ -r "/proc/$$/winpid" ]; then
+    read -r w <"/proc/$$/winpid"
+    printf 'winprio=%s\n' "$(powershell.exe -NoProfile -Command "(Get-Process -Id $w).PriorityClass" 2>/dev/null | tr -d '\r')" >>"$out"
+fi
+exit 0
+EOF
 # A ps that fails, for liveness that cannot be told.
 mkdir "$base/failing-ps"
 printf '#!/bin/sh\nexit 1\n' >"$base/failing-ps/ps"
@@ -79,7 +101,7 @@ while [ $# -gt 0 ]; do
 done
 exec "$real" "${args[@]}"
 EOF
-chmod +x "$gate" "$nested" "$base/failing-ps/ps" "$base/bsd-date/date"
+chmod +x "$gate" "$nested" "$probe" "$base/failing-ps/ps" "$base/bsd-date/date"
 REAL_DATE=$(command -v date)
 export GATE=$gate LOCK=$lock REAL_DATE
 
@@ -701,6 +723,302 @@ case_status_reads_well() {
     "$lock" perf-release "$id"
 }
 
+# mode_is WANT: `agent-lock mode` prints WANT.
+mode_is() {
+    local got
+    got=$("$lock" mode 2>>"$M/mode.log")
+    [ "$got" = "$1" ] || fail "agent-lock mode printed '$got', not '$1'"
+}
+# set_mode MODE PRINTS: `agent-lock mode MODE` succeeds and prints PRINTS.
+set_mode() {
+    local got
+    got=$("$lock" mode "$1" 2>>"$M/mode.log") || fail "agent-lock mode $1 exited $?" || return
+    [ "$got" = "$2" ] || fail "agent-lock mode $1 printed '$got', not '$2'"
+}
+mode_file=mode
+
+case_mode_set_and_print() {
+    local out
+    mode_is normal || return
+    out=$("$lock" status)
+    grep -qx 'mode: normal' <<<"$out" || fail "status lacks 'mode: normal': $out" || return
+    set_mode low-compute low-compute || return
+    mode_is low-compute || return
+    out=$("$lock" status)
+    grep -qx 'mode: low-compute' <<<"$out" || fail "status lacks 'mode: low-compute': $out" || return
+    set_mode normal normal || return
+    [ ! -e "$AGENT_LOCK_DIR/$mode_file" ] || fail "mode normal left the mode file" || return
+    mode_is normal || return
+    set_mode gaming low-compute || return
+    mode_is low-compute
+}
+
+# An unknown mode, or more than one, is refused and changes nothing.
+case_mode_unknown_is_refused() {
+    local m
+    for m in normal low-compute; do
+        set_mode "$m" "$m" || return
+        "$lock" mode turbo 2>"$M/turbo.log"
+        STATUS=$?
+        expect_status 2 "mode turbo" || return
+        logged turbo 'unknown mode turbo' || fail "no reason given: $(cat "$M/turbo.log")" || return
+        "$lock" mode normal gaming 2>/dev/null
+        STATUS=$?
+        expect_status 2 "mode with two modes" || return
+        mode_is "$m" || return
+        [ "$m" = low-compute ] || [ ! -e "$AGENT_LOCK_DIR/$mode_file" ] ||
+            fail "a refused mode left a mode file in normal mode" || return
+    done
+}
+
+# A mode file holding anything else, or nothing, reads as low-compute.
+case_mode_damaged_reads_low_compute() {
+    local content
+    mkdir -p "$AGENT_LOCK_DIR"
+    for content in 'normal-ish\n' '' 'normal'; do
+        printf '%b' "$content" >"$AGENT_LOCK_DIR/$mode_file"
+        : >"$M/mode.log"
+        mode_is low-compute || return
+        logged mode 'unexpected mode file' || fail "no warning for a mode file holding '$content'" || return
+    done
+    "$lock" perf -- touch "$M/perf.ran" 2>/dev/null
+    STATUS=$?
+    expect_status 5 "perf with a damaged mode file" || return
+    [ ! -e "$M/perf.ran" ] || fail "perf ran with a damaged mode file" || return
+    set_mode normal normal || return
+    [ ! -e "$AGENT_LOCK_DIR/$mode_file" ] || fail "mode normal left the damaged mode file"
+}
+
+# probe_job NAME: runs the probe as a job, from an environment that sets every
+# parallelism variable (RUST_TEST_THREADS below the cap, the rest above it).
+probe_job() {
+    CARGO_BUILD_JOBS=7 RUST_TEST_THREADS=1 RAYON_NUM_THREADS=7 GOMAXPROCS=7 \
+        CMAKE_BUILD_PARALLEL_LEVEL=7 MAKEFLAGS='-k --no-print-directory' \
+        "$lock" job -- "$probe" "$1" 2>"$M/$1.log" || fail "the $1 probe job exited $?"
+}
+# probe_job_unset NAME: the same from an environment with none of them set.
+probe_job_unset() {
+    env -u CARGO_BUILD_JOBS -u RUST_TEST_THREADS -u RAYON_NUM_THREADS -u GOMAXPROCS \
+        -u CMAKE_BUILD_PARALLEL_LEVEL -u MAKEFLAGS \
+        "$lock" job -- "$probe" "$1" 2>"$M/$1.log" || fail "the $1 probe job exited $?"
+}
+# probe_field NAME KEY: KEY's value in what the NAME probe recorded.
+probe_field() { sed -n "s/^$2=//p" "$M/$1.probe"; }
+# probe_has NAME KEY VALUE
+probe_has() {
+    local got
+    got=$(probe_field "$1" "$2")
+    [ "$got" = "$3" ] || fail "the $1 probe got $2='$got', not '$3'"
+}
+
+# Low compute mode caps the parallelism a job's command sees, setting what was
+# unset and keeping a lower value and the flags MAKEFLAGS had; normal mode
+# leaves them alone.
+case_low_compute_job_env() {
+    local v
+    probe_job normal || return
+    probe_job_unset normal-unset || return
+    set_mode low-compute low-compute || return
+    probe_job low || return
+    probe_job_unset low-unset || return
+    for v in CARGO_BUILD_JOBS RAYON_NUM_THREADS GOMAXPROCS CMAKE_BUILD_PARALLEL_LEVEL; do
+        probe_has normal "$v" 7 || return
+        probe_has low "$v" 2 || return
+    done
+    for v in CARGO_BUILD_JOBS RUST_TEST_THREADS RAYON_NUM_THREADS GOMAXPROCS CMAKE_BUILD_PARALLEL_LEVEL; do
+        probe_has normal-unset "$v" unset || return
+        probe_has low-unset "$v" 2 || return
+    done
+    probe_has normal-unset MAKEFLAGS unset || return
+    probe_has low-unset MAKEFLAGS -j2 || return
+    probe_has normal RUST_TEST_THREADS 1 || return
+    probe_has low RUST_TEST_THREADS 1 || return
+    probe_has normal MAKEFLAGS '-k --no-print-directory' || return
+    probe_has low MAKEFLAGS '-k --no-print-directory -j2' || return
+    ! logged normal 'low compute mode' || fail "a job in normal mode ran as low compute: $(cat "$M/normal.log")"
+}
+
+# Low compute mode puts make's -j where make reads it: after the flag letters
+# and options, before ` -- ` and the command-line variables (which make would
+# take for targets), keeping a lower -j. Where make is installed, the job runs
+# it with the result.
+case_low_compute_makeflags() {
+    local shape want mk='' i=0 make_out
+    command -v make >/dev/null && mk=$M/Makefile
+    cat >"$M/Makefile" <<'EOF'
+$(info FOO=$(FOO))
+all: ;
+EOF
+    # Records MAKEFLAGS in OUT.flags, then runs make on MAKEFILE (when given)
+    # with its output in OUT.make.
+    cat >"$M/makeflags-job" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$MAKEFLAGS" >"$1.flags"
+[ -z "$2" ] || make -s -f "$2" >"$1.make" 2>&1
+EOF
+    chmod +x "$M/makeflags-job"
+    set_mode low-compute low-compute || return
+    while IFS='|' read -r shape want; do
+        i=$((i + 1))
+        MAKEFLAGS=$shape "$lock" job -- "$M/makeflags-job" "$M/$i" "$mk" 2>"$M/$i.log" ||
+            fail "make with MAKEFLAGS '$shape' in a job exited $?: $(cat "$M/$i.make" 2>/dev/null)" || return
+        [ "$(cat "$M/$i.flags")" = "$want" ] ||
+            fail "MAKEFLAGS '$shape' became '$(cat "$M/$i.flags")', not '$want'" || return
+        [ -n "$mk" ] || continue
+        case $shape in *FOO=bar*) make_out=FOO=bar ;; *) make_out=FOO= ;; esac
+        # A native make.exe on Windows may end its lines in CRLF.
+        [ "$(tr -d '\r' <"$M/$i.make")" = "$make_out" ] ||
+            fail "make with MAKEFLAGS '$want' printed '$(cat "$M/$i.make")', not '$make_out'" || return
+    done <<'EOF'
+|-j2
+k|k -j2
+-j1|-j1
+-j8|-j8 -j2
+-j|-j -j2
+-j 1|-j 1
+--jobs 1|--jobs 1
+--jobs=1|--jobs=1
+-j 8|-j 8 -j2
+k -- FOO=bar|k -j2 -- FOO=bar
+ -- FOO=bar|-j2 -- FOO=bar
+k -j1 -- FOO=bar|k -j1 -- FOO=bar
+EOF
+}
+
+# Low compute mode runs a job's command at niceness 19, on Linux at best-effort
+# I/O priority 7, and on Windows in a lower priority class; normal mode at the
+# suite's own, read by the same probe run bare. Each OS checks what it can
+# tell, and a run that could tell none of them fails.
+case_low_compute_job_priority() {
+    local own checked=
+    "$probe" own || fail "the probe failed outside a job" || return
+    own=$(probe_field own nice)
+    [ "$own" != 19 ] || {
+        skip "the suite already runs at niceness 19"
+        return
+    }
+    probe_job normal || return
+    set_mode low-compute low-compute || return
+    probe_job low || return
+    if [ -n "$own" ]; then
+        probe_has normal nice "$own" || return
+        # 19 whatever the suite's own: a niceness raised by a fixed amount
+        # misses it from a negative start.
+        probe_has low nice 19 || fail "$FAILED (the suite runs at $own)" || return
+        checked+=" niceness"
+    fi
+    if [ "$(uname -s)" = Linux ]; then
+        probe_has low io 'best-effort: prio 7' || return
+        checked+=" I/O"
+    fi
+    own=$(probe_field own winprio)
+    if [ -n "$own" ]; then
+        probe_has normal winprio "$own" || return
+        case $(probe_field low winprio) in
+        Idle | BelowNormal) ;;
+        *) fail "the low probe ran in Windows priority class '$(probe_field low winprio)', not Idle or BelowNormal" || return ;;
+        esac
+        checked+=" priority-class"
+    fi
+    [ -n "$checked" ] || fail "no priority this OS can tell was checked: $(cat "$M/own.probe")"
+}
+
+# cpu_set LIST: one CPU per line from a Linux CPU list such as 0-3,8,10-11.
+cpu_set() {
+    printf '%s\n' "$1" | tr ',' '\n' |
+        awk -F- 'NF { hi = (NF > 1 ? $2 : $1); for (i = $1; i <= hi; i++) print i }'
+}
+
+# On Linux, low compute mode pins a job's command to the last two CPUs the suite
+# may use, and normal mode does not; elsewhere the job says it is not pinned.
+case_low_compute_job_cpus() {
+    local own want got
+    probe_job normal || return
+    set_mode low-compute low-compute || return
+    probe_job low || return
+    if [ "$(uname -s)" != Linux ]; then
+        logged low 'not pinned to CPUs' || fail "the job does not say it is not pinned: $(cat "$M/low.log")"
+        return
+    fi
+    own=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' "/proc/$$/status")
+    [ "$(cpu_set "$own" | wc -l)" -gt 2 ] || {
+        skip "the suite may use only $own, so pinning to two of them changes nothing"
+        return
+    }
+    [ "$(cpu_set "$(probe_field normal cpus)")" = "$(cpu_set "$own")" ] ||
+        fail "normal mode ran the job on CPUs $(probe_field normal cpus), not the suite's $own" || return
+    want=$(cpu_set "$own" | tail -n 2)
+    got=$(cpu_set "$(probe_field low cpus)")
+    [ "$got" = "$want" ] ||
+        fail "low compute mode ran the job on CPUs $(probe_field low cpus), not the last two of $own" || return
+    if ! logged low ', pinned to CPUs ' || logged low 'not pinned'; then
+        fail "the job does not say where it is pinned: $(cat "$M/low.log")"
+    fi
+}
+
+# Measurements are refused in low compute mode, running nothing and taking no
+# lock, and allowed again in normal mode.
+case_low_compute_refuses_perf() {
+    local id
+    set_mode gaming low-compute || return
+    "$lock" perf -- touch "$M/perf.ran" 2>"$M/p.log"
+    STATUS=$?
+    expect_status 5 "perf in low compute mode" || return
+    [ ! -e "$M/perf.ran" ] || fail "perf ran its command in low compute mode" || return
+    ! perf_held || fail "perf left perf/ in low compute mode" || return
+    logged p 'low compute mode is on' || fail "no reason given: $(cat "$M/p.log")" || return
+    "$lock" perf-acquire >"$M/acquire.out" 2>"$M/a.log"
+    STATUS=$?
+    expect_status 5 "perf-acquire in low compute mode" || return
+    [ ! -s "$M/acquire.out" ] || fail "perf-acquire printed an id in low compute mode" || return
+    ! perf_held || fail "perf-acquire left perf/ in low compute mode" || return
+    set_mode normal normal || return
+    "$lock" perf -- touch "$M/perf.ran" 2>"$M/p.log" || fail "perf in normal mode exited $?" || return
+    [ -e "$M/perf.ran" ] || fail "perf did not run its command in normal mode" || return
+    id=$("$lock" perf-acquire 2>"$M/a.log") || fail "perf-acquire in normal mode exited $?" || return
+    "$lock" perf-release "$id" || fail "perf-release exited $?"
+}
+
+# Turning it on leaves a running job alone and says so, and a measurement still
+# waiting for the jobs to drain gives up, releasing the lock.
+case_low_compute_ends_drain() {
+    local j p
+    bg j job -- "$gate" j
+    j=$!
+    wait_until "the job is running" started j || return
+    bg p perf -- "$gate" p
+    p=$!
+    wait_until "the measurement says it waits for the job" logged p 'waiting for 1 running job' || return
+    set_mode low-compute low-compute || return
+    logged mode '1 job(s) already running' || fail "mode does not count the running job: $(cat "$M/mode.log")" || return
+    logged mode 'waiting for the jobs to drain gives up' ||
+        fail "mode does not say the draining measurement gives up: $(cat "$M/mode.log")" || return
+    wait_exit $p && expect_status 5 "a draining measurement when low compute mode came on" || return
+    ! started p || fail "the measurement ran in low compute mode" || return
+    ! perf_held || fail "the measurement that gave up kept perf/" || return
+    [ "$(jobs_count)" = 1 ] || fail "the running job was not left alone" || return
+    release j
+    wait_exit $j && expect_status 0 "the running job"
+}
+
+# A measurement already holding the lock may finish: one waiting for it gives
+# up, while perf-extend and perf-release still serve the holder.
+case_low_compute_lets_measurement_finish() {
+    local id b
+    id=$("$lock" perf-acquire 2>"$M/acquire.log") || fail "perf-acquire exited $?" || return
+    bg b perf -- "$gate" b
+    b=$!
+    wait_until "the second measurement says it waits" logged b 'waiting: perf lock held' || return
+    set_mode low-compute low-compute || return
+    logged mode 'a measurement already running keeps the perf lock' ||
+        fail "mode does not mention the running measurement: $(cat "$M/mode.log")" || return
+    wait_exit $b && expect_status 5 "a measurement waiting for the lock when low compute mode came on" || return
+    ! started b || fail "the waiting measurement ran in low compute mode" || return
+    "$lock" perf-extend "$id" --expires 5 2>"$M/extend.log" || fail "perf-extend in low compute mode exited $?" || return
+    "$lock" perf-release "$id" || fail "perf-release in low compute mode exited $?" || return
+    ! perf_held || fail "perf-release in low compute mode kept perf/"
+}
+
 cases=(
     case_jobs_run_together
     case_job_waits_for_perf
@@ -732,6 +1050,16 @@ cases=(
     case_iso_times
     case_status_counts_stale
     case_status_reads_well
+    case_mode_set_and_print
+    case_mode_unknown_is_refused
+    case_mode_damaged_reads_low_compute
+    case_low_compute_job_env
+    case_low_compute_makeflags
+    case_low_compute_job_priority
+    case_low_compute_job_cpus
+    case_low_compute_refuses_perf
+    case_low_compute_ends_drain
+    case_low_compute_lets_measurement_finish
 )
 passed=0
 skipped=0

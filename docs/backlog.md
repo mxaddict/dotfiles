@@ -275,6 +275,38 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   dead pid frees the perf lock, and the `--drain` bound is enforced by the
   holder itself, so a suspended (SIGSTOP'd) holder blocks new jobs until it is
   resumed or killed.
+- **Low compute mode does not reach jobs already running.** `cmd_mode` only
+  counts them and says so; each keeps the priority, CPUs and parallelism it
+  started with until it ends, and the rule (`## Low compute mode` in
+  `.config/agents/AGENTS.md`) asks agents to restart their own. Re-pinning them
+  would need the command's pid recorded (see the SIGKILLed-wrapper entry above)
+  and a `taskset -a -p` / `renice` over its process tree, which races against
+  the children it keeps spawning.
+- **Low compute mode pins jobs to CPUs on Linux only.** `low_compute_prefix`
+  pins where `taskset` exists; on macOS and Windows a job gets `nice 19` and the
+  parallelism variables only, logs "not pinned to CPUs", and several jobs
+  together can use more than `LOW_COMPUTE_CPUS` cores. Not tried: Windows
+  affinity masks (`start /affinity`, inherited by children) through a helper,
+  and macOS's `taskpolicy -b` (background QoS, not pinning). Whether Git for
+  Windows ships `nice` was not checked locally: without it the job says it runs
+  at normal priority, and the suite's Windows priority-class check fails. The
+  macOS and Windows paths are verified only by the setup workflow's runs of the
+  suite.
+- **GPU use in low compute mode is a rule only.** Nothing in `agent-lock` stops
+  a job from using the GPU; `## Low compute mode` in `.config/agents/AGENTS.md`
+  asks agents not to. Hiding devices from jobs (`CUDA_VISIBLE_DEVICES=`,
+  `HIP_VISIBLE_DEVICES=`, a Vulkan device filter) was considered and not done:
+  per vendor, and missed by any program that ignores them.
+- **agent-lock is being replaced by `gatr`, a Rust rewrite in its own kryptic-sh
+  project** (`kryptic-sh/gatr`, already created and being built by its own
+  session), the way hudr replaced the statusline script. The reason is speed on
+  Windows: the "Windows calls still pay for `ps -W`" entry above has the
+  timings. It is a clean break: gatr does not read or share the bash script's
+  state dir format, so the two never share a lock. When gatr is released, the
+  dotfiles session does the whole migration: `.krypt/deps.toml`, the rules in
+  `.config/agents/AGENTS.md` (Performance measurements, Low compute mode), the
+  agent-lock steps in `.github/workflows/setup.yml` and their test scripts, and
+  removing `.local/bin/agent-lock` and `.local/bin/agent-lock.ps1`.
 
 ## CI
 
