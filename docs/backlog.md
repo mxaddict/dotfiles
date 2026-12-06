@@ -282,6 +282,16 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `psscriptanalyzer` job in `lint.yml`). Warning-level rules are not enforced;
   how many warnings the existing `.ps1` files raise has not been measured, so
   turning them on may need fixes or per-rule suppressions first.
+- **`deps (windows)` fails on every commit since 2026-12-04** (seen 2026-12-06
+  on `f4237215`, `1fac437` and `718b3c6`; first failing run on `2175d75a`). The
+  step "The profile handles TERM=dumb and tmux-256color cleanly" loads the
+  PowerShell profile with `TERM=tmux-256color` and expects starship to be
+  initialised after the fallback to `xterm-256color`; on the runner
+  `STARSHIP_SHELL` stays empty, so the profile did not run starship's init on
+  that path. The other platforms and workflows pass. Not investigated: whether
+  the profile or the runner's starship install changed on 2026-12-04, and
+  whether it reproduces on this machine. Until it is fixed every push here ends
+  with one red job, which hides a new failure in the same workflow.
 
 ## Coverage gaps
 
