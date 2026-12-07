@@ -244,6 +244,32 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   agents not to. Hiding devices from jobs (`CUDA_VISIBLE_DEVICES=`,
   `HIP_VISIBLE_DEVICES=`, a Vulkan device filter) was considered and not done:
   per vendor, and missed by any program that ignores them.
+- **Unmeasured on Windows: whether a new job shows in `gatr status` at once.**
+  gatr writes and locks a job's entry before starting its command, so the
+  several-second lag agent-lock had there should be gone, but nobody has timed
+  it on a Windows machine; `## Performance measurements` in
+  `.config/agents/AGENTS.md` keeps the caveat until someone does. Time a
+  `gatr job -- <exe>` against `gatr status` there and drop the caveat if it is
+  listed at once.
+- **Unverified on Windows: bare command names under `gatr job`.** Read from
+  gatr's `src/run.rs` and Rust std's `resolve_exe`/`search_paths`, not run: a
+  bare name resolves only to an `.exe`, looked up in gatr's own folder and the
+  Windows system folders before `PATH` (so bare `bash` is WSL's launcher where
+  WSL is installed), and `.cmd` shims such as `npm` need their extension. The
+  rules say so. The gatr session was told; resolving names itself the way a
+  shell does would be a gatr change, the user's call.
+- **No dotfiles CI job runs gatr.** The deleted agent-lock tests ran the
+  deployed lock on Linux, macOS and Windows; gatr's own CI tests it now, and
+  `deps.yml` only checks that `gatr-bin`, `cargo:gatr`, `kryptic-sh/tap/gatr`
+  and `kryptic-sh/gatr` resolve (`krypt deps --check`), installing just the core
+  group. Running `gatr status` here would mean installing the kryptic group in
+  CI, which was not done.
+- **Each machine cuts over to gatr at once, by hand.** gatr shares no state with
+  agent-lock (jobs, measurements or mode), so after `krypt update` (which prunes
+  the deployed `agent-lock` and `agent-lock.ps1`) run `krypt deps` for the
+  kryptic group to install gatr, and re-run `gatr mode low-compute` if the mode
+  was on. `~/.cache/agent-locks` is left behind on every machine; remove it by
+  name once no agent-lock job is running there.
 
 ## CI
 
