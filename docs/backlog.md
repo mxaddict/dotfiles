@@ -225,88 +225,25 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   machines set up before keep the line. Nothing reads it any more; delete it by
   hand if wanted.
 
-## agent-lock (`.local/bin/agent-lock`)
+## gatr (`kryptic-sh/gatr`)
 
-- **Stale-mutex removal races.** `mutex_lock` removes a mutex older than
-  `MUTEX_STALE_MIN` with a check, then an `rmdir`. Two waiters that both see a
-  dead mutex can end with one removing the fresh mutex the other just took, and
-  both inside. It needs a holder to die inside the mutex, or to be suspended for
-  longer than the limit; the `mkdir perf` step still keeps two acquirers apart.
-  Not fixed: a rename-based takeover has the same window.
-- **A SIGKILLed or TerminateProcess'd wrapper frees its entry while its command
-  runs on.** The job's file names the wrapper's pid, not the command's, so the
-  next measurement can start beside an orphaned build. Fixing it means recording
-  the child (or its process group) and checking that too.
-- **Liveness that cannot be told counts as alive.** A failing `ps`, or no
-  recorded start time, keeps an entry. A reused pid with no start time can then
-  hold back measurements until that process exits; `agent-lock status` shows it.
-  On Windows `ps -W` STIME is a time of day under a day old and a date after,
-  and a time compared with a date has to count as the same process (or a job
-  running past midnight would read as dead), so reuse is caught only within the
-  UTC day the job started.
-- **PowerShell changes some arguments before `agent-lock.ps1` sees them:** bare
-  numbers lose their spelling, a leading `--` is eaten, an array variable is
-  comma-joined. The wrapper's header lists them; quoting avoids each.
-- **Windows calls still pay for `ps -W` and MSYS2 startup, though fork overhead
-  was cut ~4x.** Measured 2026-12-04 on the dev machine after replacing the
-  per-call `hostname`, `date`, `tr`, `sed`, `git`, `awk`, and `$(field ...)`
-  forks with pure bash (caching one `ps -W` per `live_jobs`/`cmd_status` sweep):
-  `agent-lock job -- true` dropped from 1.75–1.88 s to 0.43–0.46 s over five
-  runs, and `agent-lock status` (idle) from 178–198 ms to 67–71 ms. Under heavy
-  load, MSYS2 process creation and `ps -W` can still push calls higher;
-  antivirus as a cause is not checked.
-- **One lock per home, not per machine:** WSL, containers and other users have
-  their own `~/.cache/agent-locks` and do not see it. A state dir shared with
-  another pid namespace (a container with `$HOME` bind-mounted, a network home
-  used from two machines) is worse: liveness is judged against this process
-  table, so the other side's live jobs read as dead.
-- **Verified locally on Windows only** (Git Bash, PowerShell 7 and 5.1); Linux,
-  macOS and macOS's `/bin/bash` 3.2 by the `setup` workflow. PSScriptAnalyzer
-  and actionlint were not run locally. The skip for a job file that vanishes
-  while a drain logs it has no deterministic test. How Claude Code, Codex and
-  opencode actually kill a timed-out command was not tested.
-- **The suite's 30-second waits flake under load:** two local runs on the final
-  round-3 code failed one or two cases each while another session ran a release
-  `cargo nextest`, with one job taking 18 s to start, and a later run of mine
-  failed `case_lost_lock_is_reported` and `case_drain_limit` the same way (a
-  process still running after 30 s). The timeout has to stay under
-  `MUTEX_STALE_MIN`; raise it if CI's Windows runner shows the same.
-- **A live holder that stops mid-drain is never freed:** while it drains, only a
-  dead pid frees the perf lock, and the `--drain` bound is enforced by the
-  holder itself, so a suspended (SIGSTOP'd) holder blocks new jobs until it is
-  resumed or killed.
-- **Low compute mode does not reach jobs already running.** `cmd_mode` only
-  counts them and says so; each keeps the priority, CPUs and parallelism it
-  started with until it ends, and the rule (`## Low compute mode` in
-  `.config/agents/AGENTS.md`) asks agents to restart their own. Re-pinning them
-  would need the command's pid recorded (see the SIGKILLed-wrapper entry above)
-  and a `taskset -a -p` / `renice` over its process tree, which races against
-  the children it keeps spawning.
-- **Low compute mode pins jobs to CPUs on Linux only.** `low_compute_prefix`
-  pins where `taskset` exists; on macOS and Windows a job gets `nice 19` and the
-  parallelism variables only, logs "not pinned to CPUs", and several jobs
-  together can use more than `LOW_COMPUTE_CPUS` cores. Not tried: Windows
-  affinity masks (`start /affinity`, inherited by children) through a helper,
-  and macOS's `taskpolicy -b` (background QoS, not pinning). Whether Git for
-  Windows ships `nice` was not checked locally: without it the job says it runs
-  at normal priority, and the suite's Windows priority-class check fails. The
-  macOS and Windows paths are verified only by the setup workflow's runs of the
-  suite.
-- **GPU use in low compute mode is a rule only.** Nothing in `agent-lock` stops
-  a job from using the GPU; `## Low compute mode` in `.config/agents/AGENTS.md`
-  asks agents not to. Hiding devices from jobs (`CUDA_VISIBLE_DEVICES=`,
+- **One lock per home, not per machine:** WSL, VMs, containers and other users
+  have their own `GATR_DIR` and do not see it, so `## Performance measurements`
+  in `.config/agents/AGENTS.md` has heavy guest work launched from the host
+  under the host's `gatr job`. A network home used from two machines does not
+  share it dependably either: file locks there are the server's or client's, not
+  the kernel's, and gatr warns on every call when `GATR_DIR` is on NFS, SMB,
+  FUSE and similar filesystems.
+- **Low compute mode does not pin jobs to CPUs on macOS:** macOS has no CPU
+  affinity API, so a job there gets niceness 19 and the background band only,
+  and says so; several jobs together can use more than `LOW_COMPUTE_CPUS` cores.
+  `## Low compute mode` in `.config/agents/AGENTS.md` asks agents to start one
+  heavy job at a time there.
+- **GPU use in low compute mode is a rule only.** Nothing in `gatr` stops a job
+  from using the GPU; `## Low compute mode` in `.config/agents/AGENTS.md` asks
+  agents not to. Hiding devices from jobs (`CUDA_VISIBLE_DEVICES=`,
   `HIP_VISIBLE_DEVICES=`, a Vulkan device filter) was considered and not done:
   per vendor, and missed by any program that ignores them.
-- **agent-lock is being replaced by `gatr`, a Rust rewrite in its own kryptic-sh
-  project** (`kryptic-sh/gatr`, already created and being built by its own
-  session), the way hudr replaced the statusline script. The reason is speed on
-  Windows: the "Windows calls still pay for `ps -W`" entry above has the
-  timings. It is a clean break: gatr does not read or share the bash script's
-  state dir format, so the two never share a lock. When gatr is released, the
-  dotfiles session does the whole migration: `.krypt/deps.toml`, the rules in
-  `.config/agents/AGENTS.md` (Performance measurements, Low compute mode), the
-  agent-lock steps in `.github/workflows/setup.yml` and their test scripts, and
-  removing `.local/bin/agent-lock` and `.local/bin/agent-lock.ps1`.
 
 ## CI
 

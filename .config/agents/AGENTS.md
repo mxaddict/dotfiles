@@ -1140,28 +1140,32 @@ session and a new one, with a stub in place of claude.
 ## Performance measurements
 
 **Other agents share the machine, so every heavy task and every measurement runs
-under `agent-lock`.** A timing taken while another session runs a test suite, a
+under `gatr`.** A timing taken while another session runs a test suite, a
 fuzzer, a bench or a release build measures that session as much as yours: one
 GPU device creation went from 0.3 s to 14.6 s that way, and a startup profile
 taken at load average 15 is not one taken at 2. Nothing in the numbers says
 which they were.
 
-`agent-lock` (in `~/.local/bin`; `agent-lock.ps1` runs it from PowerShell on
-Windows) is one readers/writer lock for everything running under this user's
-home, kept as files under `~/.cache/agent-locks`, so every harness (Claude,
-Codex, opencode, ...) shares it. A shell inside WSL, a VM or a container has a
-home and a lock of its own, which the host's never sees, so work there is
-launched from the host (below). Heavy jobs register while they run and share the
-machine freely, any number at once. A measurement takes the perf lock, which
-stops new jobs from starting, and waits until the running ones have finished.
-The lock is the whole protocol: sessions do not message each other to pause, to
-reply "paused" or to say "done". In low compute mode (below) it also holds every
-job to a small CPU budget and refuses measurements.
+`gatr` (a native binary from the kryptic deps group, on Linux, macOS and Windows
+alike) is one readers/writer lock for everything running under this user's home,
+kept as files in its state directory (`GATR_DIR`, by default `~/.cache/gatr`, or
+`$XDG_CACHE_HOME/gatr` on Unix when that is set), so every harness (Claude,
+Codex, opencode, ...) shares it. Its locks are the kernel's file locks, which a
+network filesystem does not keep dependably: on a network home (NFS, SMB, FUSE
+and the like) gatr warns on every call, so point `GATR_DIR` at a local
+directory. A shell inside WSL, a VM or a container has a home and a lock of its
+own, which the host's never sees, so work there is launched from the host
+(below). Heavy jobs register while they run and share the machine freely, any
+number at once. A measurement takes the perf lock, which stops new jobs from
+starting, and waits until the running ones have finished. The lock is the whole
+protocol: sessions do not message each other to pause, to reply "paused" or to
+say "done". In low compute mode (below) it also holds every job to a small CPU
+budget and refuses measurements.
 
-**Heavy work runs under `agent-lock job`:**
+**Heavy work runs under `gatr job`:**
 
 ```bash
-agent-lock job --what "clippy, krypt workspace" -- cargo clippy --all-targets -- -D warnings
+gatr job --what "clippy, krypt workspace" -- cargo clippy --all-targets -- -D warnings
 ```
 
 Heavy means a build, a test suite, a workspace-wide linter, a fuzzer, a bench
@@ -1171,23 +1175,29 @@ not, and run bare. While a measurement holds the lock, the job waits, saying
 whom it is waiting on, and starts once the lock is released; carry on with the
 work that is not heavy meanwhile. That wait can outlast a tool call's timeout,
 so give the call a long one or run it in the background. A job started in the
-background runs under `agent-lock` too, so it stays registered until it ends. A
-job is listed once its entry is written, which takes several seconds on Windows:
-`agent-lock status` run straight after starting one may not show it yet.
+background runs under `gatr` too, so it stays registered until it ends. gatr
+writes a job's entry before starting its command, so `gatr status` should list
+it at once, unless it is still waiting on a measurement; on Windows that is
+unmeasured, and a job may not show there straight after it starts.
 
-From PowerShell the command runs in Git's bash, so a cmdlet or a pipeline goes
-in as `pwsh -c '…'`; `agent-lock.ps1`'s header lists what else PowerShell
-changes on the way (a leading `'--'` and bare numbers need quoting).
+On Windows `gatr` runs natively, with no Git Bash in between, but a job runs a
+program, not a shell line. A bare name is looked up in gatr's own folder and the
+Windows system folders before `PATH`, and only an `.exe` is found that way:
+where WSL is installed, bare `bash` is its launcher, not Git's. Where it
+matters, name the program by its full path (from Git Bash,
+`gatr job -- /usr/bin/bash ./bench.sh` works, since MSYS turns `/usr/bin/bash`
+into its Windows path on the way to `gatr.exe`); name a shim with its extension
+(`npm.cmd`); and give a cmdlet or a pipeline as `pwsh -c '…'`.
 
 **Heavy work in WSL, a VM or a container is launched from the host, wrapped in
-the host's `agent-lock`.** The guest shares the host's CPUs, so its build loads
-the machine a host measurement runs on; wrapped, it is registered in the host's
-lock for its whole run, and a measurement waits for it like any other job:
+the host's `gatr`.** The guest shares the host's CPUs, so its build loads the
+machine a host measurement runs on; wrapped, it is registered in the host's lock
+for its whole run, and a measurement waits for it like any other job:
 
 ```bash
 # From Git Bash: MSYS_NO_PATHCONV keeps /mnt/c/... from being rewritten into a
-# Windows path on its way to wsl.exe (agent-lock.ps1 already turns that off).
-MSYS_NO_PATHCONV=1 agent-lock job --what "navio build (wsl)" -- wsl -d Ubuntu-26.04 -- bash /mnt/c/Users/me/Projects/navio/build.sh
+# Windows path on its way to gatr.exe.
+MSYS_NO_PATHCONV=1 gatr job --what "navio build (wsl)" -- wsl -d Ubuntu-26.04 -- bash /mnt/c/Users/me/Projects/navio/build.sh
 ```
 
 A command started from a shell inside the guest, or by a daemon there, does not
@@ -1195,44 +1205,52 @@ register with the host at all, so heavy guest work never starts that way. Load a
 guest runs outside the wrapper is like a desktop app's: note it beside the
 numbers.
 
-**A measurement runs under `agent-lock perf`:**
+**A measurement runs under `gatr perf`:**
 
-1. **Build first,** under `agent-lock job`: have every binary you will compare
-   on disk before you take the lock.
+1. **Build first,** under `gatr job`: have every binary you will compare on disk
+   before you take the lock.
 2. **Run the measurement as one command**, interleaving the builds you compare
    (A, B, A, B, …) so drift lands on both:
-   `agent-lock perf --what "startup, A vs B" --expires 30 -- ./bench.sh`. It
-   takes the lock, waits for the running jobs to drain, runs the command, and
-   releases the lock when it exits, fails or is interrupted. `--expires` counts
-   from the end of the drain, not from when you asked. New jobs wait all through
-   the drain, so it is bounded: past `--drain MIN` (the default is `DRAIN_MIN`
-   in the script) with jobs still running, it gives up without measuring, names
-   those jobs, releases the lock and exits with status 4. Try again later, or
-   ask the session that owns the job.
+   `gatr perf --what "startup, A vs B" --expires 30 -- ./bench.sh`. It takes the
+   lock, waits for the running jobs to drain, runs the command, and releases the
+   lock when it exits, fails or is interrupted. `--expires` counts from the end
+   of the drain, not from when you asked. New jobs wait all through the drain,
+   so it is bounded: past `--drain MIN` (the default is `DRAIN_MIN` in gatr's
+   `src/state.rs`) with jobs still running, it gives up without measuring, names
+   those jobs, releases the lock and exits with status 4 (`exit::DRAIN` in
+   gatr's `src/exit.rs`). Try again later, or ask the session that owns the job.
 3. **A measurement that spans several commands** takes the lock with
-   `agent-lock perf-acquire --what "…" --expires MIN`, which prints the lock's
-   id. Each tool call is a new shell, so keep that id and write it into every
-   later command: heavy commands inside the measurement run with
-   `AGENT_LOCK_PERF_ID=<id>` set (without it they wait for your own lock),
-   `agent-lock perf-extend <id> --expires MIN` extends it before it runs out,
-   and `agent-lock perf-release <id>` releases it as soon as you are done, also
-   when you abort. Only its expiry frees a lock taken this way, so take it just
-   for the measurement.
+   `gatr perf-acquire --what "…" --expires MIN`, which prints the lock's id.
+   Each tool call is a new shell, so keep that id and write it into every later
+   command: heavy commands inside the measurement run with `GATR_PERF_ID=<id>`
+   set (without it they wait for your own lock),
+   `gatr perf-extend <id> --expires MIN` extends it before it runs out, and
+   `gatr perf-release <id>` releases it as soon as you are done, also when you
+   abort. A detached gatr process keeps a lock taken this way until
+   `perf-release`, until it lapses (below) or until that process dies, so take
+   it just for the measurement.
 4. **Record the load beside the numbers.** The lock holds back other agents, not
    desktop apps or the OS; note what was running.
 
-**A lock held well past its expiry is taken back** (the margin is
-`STALE_MARGIN_MIN` in the script), so that a hung measurement cannot stop every
-build on the machine. The measurement that lost it exits with status 3 and says
-so, as do `perf-extend` and `perf-release` for its id: its numbers may come from
-a busy machine, so discard them and measure again.
+**A lock held well past its expiry stops holding jobs back** (the margin is
+`STALE_MARGIN_MIN` in gatr's `src/state.rs`), so that a hung measurement cannot
+stop every build on the machine: jobs go ahead past it, though a second
+measurement still waits for it to exit. The measurement that lapsed exits with
+status 3 (`exit::LOST`) when it notices and says so, as do `perf-extend` and
+`perf-release` for its id: its numbers may come from a busy machine, so discard
+them and measure again.
 
-**Let `agent-lock` do the waiting**, never a loop over a process name.
-`agent-lock status` shows the mode, who holds the perf lock and which jobs are
-registered. Entries left by a dead process are cleared by the next measurement
-or by `agent-lock clean`; never delete files under `~/.cache/agent-locks` by
-hand. A sub-agent's brief that has it build or test says to run that under
-`agent-lock job`.
+**Let `gatr` do the waiting**, never a loop over a process name. `gatr status`
+(or `gatr status --json`) shows the mode, who holds the perf lock and which jobs
+are registered, with times in UTC. A job's entry counts for as long as any
+process holding its inherited lock runs (on Windows, any process of its job
+object holding the inherited handle): its command and what that started, a
+daemon included unless it closed what it inherited, even when the `gatr job`
+wrapper was killed. Once the last of them exits, the kernel frees the lock and
+the entry stops counting at once; the next measurement removes the ended
+entries, and `gatr clean` removes those and whatever a killed measurement left.
+Never delete files in gatr's state directory by hand. A sub-agent's brief that
+has it build or test says to run that under `gatr job`.
 
 A number taken without the perf lock is labelled with its load wherever it is
 written, or retaken under it; never compare figures from different measurement
@@ -1244,39 +1262,44 @@ runs.
 while agents keep working in the background: they are gaming, or need the
 computer for other work. While it is on, every agent on the machine, in every
 harness, holds to **a couple of CPU cores between them (`LOW_COMPUTE_CPUS` in
-`agent-lock`) and no GPU work at all**.
+gatr's `src/mode.rs`) and no GPU work at all**.
 
-**It is machine state, not a session's: read it, never assume it.**
-`agent-lock mode` prints `low-compute` or `normal`, and it can change
-mid-session, so check it at the start of each slice and before each heavy
-command. Only the user switches it: on "low compute mode on" / "gaming mode on"
-(or off), run `agent-lock mode low-compute` / `agent-lock mode normal` and
-confirm with `agent-lock status`. Never turn it off yourself, even when it
-blocks the work.
+**It is machine state, not a session's: read it, never assume it.** `gatr mode`
+prints `low-compute` or `normal`, and it can change mid-session, so check it at
+the start of each slice and before each heavy command. Only the user switches
+it: on "low compute mode on" / "gaming mode on" (or off), run
+`gatr mode low-compute` / `gatr mode normal` and confirm with `gatr status`.
+Never turn it off yourself, even when it blocks the work.
 
-**`agent-lock job` enforces the CPU budget**, so heavy work keeps going through
-it as Performance measurements says. A job that starts while the mode is on runs
-its command at the lowest CPU priority, with the build tools' parallelism
-variables (`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`, `RAYON_NUM_THREADS`,
-`GOMAXPROCS`, `CMAKE_BUILD_PARALLEL_LEVEL`, and a `-j` added to `MAKEFLAGS`)
-capped at the budget. On Linux it is also pinned to the same CPUs as every other
-job, at the lowest best-effort I/O priority: jobs still run side by side, not
-one at a time, and share those cores. On macOS and Windows jobs are not pinned,
-and the job says so; there nothing stops several jobs from taking more cores
-between them, so start your next heavy job only once your last one has finished.
-Pass the tool's own parallelism flag at the same number where the job does not
-read those variables (jest's `--maxWorkers`, pytest-xdist's `-n`). A job that
-was already running when the mode came on keeps running as it started: stop your
-own, and start it again under the mode if it is still needed.
+**`gatr job` enforces the CPU budget**, so heavy work keeps going through it as
+Performance measurements says. A job that starts while the mode is on runs its
+command at the lowest CPU priority, with the build tools' parallelism variables
+(`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`,
+`CMAKE_BUILD_PARALLEL_LEVEL`, and a `-j` added to `MAKEFLAGS`) capped at the
+budget. On Linux and Windows it is also pinned to the same CPUs as every other
+job (on Linux at the lowest best-effort I/O priority too): jobs still run side
+by side, not one at a time, and share those cores. On macOS jobs are not pinned,
+since it has no CPU affinity API, and the job says so; there nothing stops
+several jobs from taking more cores between them, so start your next heavy job
+only once your last one has finished. Pass the tool's own parallelism flag at
+the same number where the job does not read those variables (jest's
+`--maxWorkers`, pytest-xdist's `-n`). Jobs already running follow the mode when
+it is switched: turning it on puts the same CPU and priority limits on them,
+though not the parallelism caps, since a running process's environment cannot
+change. Turning it off puts them back on their own CPUs (and, on Windows, at
+normal priority), but they keep the rest: on Linux the lowest CPU and I/O
+priority, on macOS the lowest CPU priority and the background band, and on every
+OS whatever parallelism caps the job started with, until it ends. Stop your own
+and start it again if it should run at full speed.
 
 **Not while it is on:**
 
 - GPU work of any kind: GPU tests, shader builds, model inference or training,
   local models included. Nothing enforces this one; it is on you.
-- Performance measurements: `agent-lock perf` and `perf-acquire` refuse them
-  with the status `LOW_COMPUTE_EXIT` in `agent-lock` names, and one still
-  waiting for its lock gives up when the mode comes on. A number taken beside a
-  game would mean nothing anyway.
+- Performance measurements: `gatr perf` and `perf-acquire` refuse them with
+  status 5 (`exit::LOW_COMPUTE` in gatr's `src/exit.rs`), and one still waiting
+  for its lock gives up when the mode comes on. A number taken beside a game
+  would mean nothing anyway.
 - Workspace-wide builds, full test suites, fuzzers, benches, release builds,
   container builds, large downloads or unpacks. The one exception is a slice's
   full gate where CI cannot run it (CI runs the full gate, below).
@@ -1304,7 +1327,7 @@ exact sha, and once every job is green, fast-forward the default branch to it
 (`git push origin <sha>:<default>`) and delete the work branch; if the default
 branch moved meanwhile, rebase and let CI run again. A red run sends the slice
 back into the loop as a local failure would. Where CI does not run on branch
-pushes, or the repo has none, run the full gate locally under `agent-lock job`,
+pushes, or the repo has none, run the full gate locally under `gatr job`,
 slowly, or leave the slice for normal mode.
 
 **Turning it off restarts nothing by itself:** work left for normal mode is in

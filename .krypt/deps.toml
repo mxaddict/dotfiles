@@ -172,29 +172,29 @@ group = "kryptic"
 # CPU fallback for machines without one. NVIDIA's proprietary driver brings its
 # own (nvidia-utils).
 pacman = [
-    "buffr-bin", "gemini-cli", "gpur-bin", "hjkl-bin", "hodl-bin", "hrdr-bin",
-    "hudr-bin", "inbx-bin", "krypt-bin", "lyr-bin", "pikr-bin", "sqeel-bin",
-    "tmxr-bin", "vulkan-intel", "vulkan-nouveau", "vulkan-radeon",
+    "buffr-bin", "gatr-bin", "gemini-cli", "gpur-bin", "hjkl-bin", "hodl-bin",
+    "hrdr-bin", "hudr-bin", "inbx-bin", "krypt-bin", "lyr-bin", "pikr-bin",
+    "sqeel-bin", "tmxr-bin", "vulkan-intel", "vulkan-nouveau", "vulkan-radeon",
     "vulkan-swrast",
 ]
 apt = [
-    "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr", "cargo:lyr-bin",
-    "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
+    "cargo:gatr", "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr",
+    "cargo:lyr-bin", "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
 ]
 dnf = [
-    "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr", "cargo:lyr-bin",
-    "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
+    "cargo:gatr", "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr",
+    "cargo:lyr-bin", "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
 ]
 brew = [
-    "gemini-cli", "kryptic-sh/tap/buffr", "kryptic-sh/tap/gpur",
-    "kryptic-sh/tap/hjkl", "kryptic-sh/tap/hodl", "kryptic-sh/tap/hrdr",
-    "kryptic-sh/tap/hudr", "kryptic-sh/tap/inbx", "kryptic-sh/tap/krypt",
-    "kryptic-sh/tap/lyr", "kryptic-sh/tap/pikr", "kryptic-sh/tap/sqeel",
-    "kryptic-sh/tap/tmxr",
+    "gemini-cli", "kryptic-sh/tap/buffr", "kryptic-sh/tap/gatr",
+    "kryptic-sh/tap/gpur", "kryptic-sh/tap/hjkl", "kryptic-sh/tap/hodl",
+    "kryptic-sh/tap/hrdr", "kryptic-sh/tap/hudr", "kryptic-sh/tap/inbx",
+    "kryptic-sh/tap/krypt", "kryptic-sh/tap/lyr", "kryptic-sh/tap/pikr",
+    "kryptic-sh/tap/sqeel", "kryptic-sh/tap/tmxr",
 ]
 scoop = [
-    "kryptic-sh/buffr", "kryptic-sh/gpur", "kryptic-sh/hjkl", "kryptic-sh/hrdr",
-    "kryptic-sh/hudr", "kryptic-sh/krypt", "kryptic-sh/lyr", "kryptic-sh/pikr",
-    "kryptic-sh/tmxr", "cargo:sqeel",
+    "kryptic-sh/buffr", "kryptic-sh/gatr", "kryptic-sh/gpur", "kryptic-sh/hjkl",
+    "kryptic-sh/hrdr", "kryptic-sh/hudr", "kryptic-sh/krypt", "kryptic-sh/lyr",
+    "kryptic-sh/pikr", "kryptic-sh/tmxr", "cargo:sqeel",
 ]
 scoop_buckets = { kryptic-sh = "https://github.com/kryptic-sh/scoop-bucket" }
