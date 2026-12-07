@@ -251,13 +251,18 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `.config/agents/AGENTS.md` keeps the caveat until someone does. Time a
   `gatr job -- <exe>` against `gatr status` there and drop the caveat if it is
   listed at once.
-- **Unverified on Windows: bare command names under `gatr job`.** Read from
-  gatr's `src/run.rs` and Rust std's `resolve_exe`/`search_paths`, not run: a
-  bare name resolves only to an `.exe`, looked up in gatr's own folder and the
-  Windows system folders before `PATH` (so bare `bash` is WSL's launcher where
-  WSL is installed), and `.cmd` shims such as `npm` need their extension. The
-  rules say so. The gatr session was told; resolving names itself the way a
-  shell does would be a gatr change, the user's call.
+- **Two Windows caveats in the rules wait on gatr.**
+  `## Performance measurements` in `.config/agents/AGENTS.md` has agents run
+  MSYS programs other than bash (Git's `sort`, `grep`, `find`) inside `bash -c`,
+  since gatr ≥ 0.1.1 quotes only Git Bash's arguments for MSYS, and name a
+  script on `PATH` with its extension, since `resolve::candidates` never tries
+  an extensionless bare name as typed. That Git's other MSYS programs receive
+  arguments like `it's` or `*.c` changed is read from the msys2 runtime (cited
+  in `resolve::msys_arg`'s doc comment), not run: gatr's Windows tests check
+  MSYS quoting only for bash. Both are in `docs/backlog.md` on gatr's `main`
+  (not in the v0.1.1 tag's copy), as "msys tools other than bash still get std's
+  quoting on Windows" and "Extensionless scripts are not found by bare name on
+  Windows"; drop each caveat once a gatr release fixes it.
 - **No dotfiles CI job runs gatr.** The deleted agent-lock tests ran the
   deployed lock on Linux, macOS and Windows; gatr's own CI tests it now, and
   `deps.yml` only checks that `gatr-bin`, `cargo:gatr`, `kryptic-sh/tap/gatr`

@@ -1181,13 +1181,21 @@ it at once, unless it is still waiting on a measurement; on Windows that is
 unmeasured, and a job may not show there straight after it starts.
 
 On Windows `gatr` runs natively, with no Git Bash in between, but a job runs a
-program, not a shell line. A bare name is looked up in gatr's own folder and the
-Windows system folders before `PATH`, and only an `.exe` is found that way:
-where WSL is installed, bare `bash` is its launcher, not Git's. Where it
-matters, name the program by its full path (from Git Bash,
-`gatr job -- /usr/bin/bash ./bench.sh` works, since MSYS turns `/usr/bin/bash`
-into its Windows path on the way to `gatr.exe`); name a shim with its extension
-(`npm.cmd`); and give a cmdlet or a pipeline as `pwsh -c '…'`.
+program, not a shell line. A bare name is looked up on `PATH` in order, with
+each `PATHEXT` extension, and never in the working directory: a `.cmd` shim on
+`PATH` runs by its bare name (`gatr job -- npm test`), but one in the repo goes
+by its path (`./build.cmd`). A script runs under Git Bash, by the interpreter
+its `#!` line names, or as a bash script when it is a `.sh` file without one:
+give it by its path (`./bench.sh` runs in the working directory); on `PATH` only
+a script whose name has an extension is found, by that name (`bench.sh`), and
+one without needs its path. A bare `bash` is Git Bash, never WSL's launcher; WSL
+runs through `wsl …`. gatr quotes what it passes to Git Bash for it, but other
+MSYS programs found on `PATH` (Git's `sort`, `grep`, `find`) re-parse their
+arguments, so one like `it's` or `*.c` can arrive changed: run those inside
+`bash -c '…'`, or avoid such arguments. Give a cmdlet or a pipeline as
+`pwsh -c '…'`. As on every OS, a command not found exits 127 and one that cannot
+start 126; on Windows that includes a script with no Git Bash or a line break in
+an argument to a `.cmd`.
 
 **Heavy work in WSL, a VM or a container is launched from the host, wrapped in
 the host's `gatr`.** The guest shares the host's CPUs, so its build loads the
