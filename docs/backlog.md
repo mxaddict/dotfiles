@@ -542,6 +542,6 @@ audit raised and did not settle:
   `$HOME` itself as the repo (a dry run there planned 899 writes instead of 92).
   The README should delete the repo-meta copies in its step 6. On `mxaddict-x13`
   the clone was retired on 2026-11-27 and `~/.krypt.toml`, `~/.krypt` and
-  `~/.deps.lock` deleted with it. On the Arch machine `~/.krypt.toml` and
-  `~/.krypt` were deleted on 2026-12-08; `~/docs` was already gone, and the rest
-  of the list is still there.
+  `~/.deps.lock` deleted with it. On the Arch machine and on `slowassdell`
+  `~/.krypt.toml` and `~/.krypt` were deleted on 2026-12-08; on the Arch machine
+  `~/docs` was already gone, and the rest of the list is still there.
