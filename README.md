@@ -273,7 +273,19 @@ uncommitted changes. Replace them with real files and retire the clone:
    done < ~/files-links.tsv
    ```
 
-5. Check what is left in the clone that git does not have, since deleting the
+5. Scan `$HOME` one hop for any remaining symlinks whose target still contains
+   `/.files` (for example, absolute symlinks stored inside moved directories
+   such as plugin caches), and repoint them before deleting the clone:
+
+   ```bash
+   find ~ -xdev -path ~/.files -prune -o -type l -print |
+     while IFS= read -r link; do
+       target=$(readlink "$link")
+       case "$target" in */.files/*) printf '%s\t%s\n' "$link" "$target" ;; esac
+     done
+   ```
+
+6. Check what is left in the clone that git does not have, since deleting the
    clone loses it. The moved files show as deleted, which is expected. Move
    anything you want to keep out of the clone first; caches and old logs can go.
 
@@ -283,11 +295,17 @@ uncommitted changes. Replace them with real files and retire the clone:
    git -C ~/.files log --branches --not --remotes --oneline
    ```
 
-6. Delete the clone (`rm -rf ~/.files`) and `~/files-links.tsv`.
-7. `krypt init https://github.com/mxaddict/dotfiles` if krypt has no repo yet,
+7. Delete the clone (`rm -rf ~/.files`), `~/files-links.tsv`, and the repo-meta
+   copies that the old stow setup had symlinked into `$HOME`
+   (`rm -rf ~/.krypt.toml ~/.krypt ~/.deps.lock ~/docs`). `krypt link` /
+   `krypt update` read `.krypt.toml` from the current directory first, so
+   leaving `~/.krypt.toml` in `~` makes krypt treat `$HOME` itself as the repo.
+   Do not delete `~/.gitignore` while `.gitconfig` sets
+   `core.excludesfile = ~/.gitignore`.
+8. `krypt init https://github.com/mxaddict/dotfiles` if krypt has no repo yet,
    then `krypt update`. It replaces the old `.update` chain and reloads Hyprland
    if it is running.
-8. `krypt diff` lists anything still out of step with the repo.
+9. `krypt diff` lists anything still out of step with the repo.
 
 Your machine's own files, the `[[template]]` destinations such as
 `~/.gitconfig.local` and `~/.config/hypr/monitors.lua`, differ from the repo on
