@@ -1,7 +1,7 @@
 {
   "agentMode": "auto",
   "altScreenMode": "always",
-  "colorScheme": "tokyo night",
+  "colorScheme": "terminal",
   "verbosity": "medium",
   "statusLine": {
     "type": "command",
