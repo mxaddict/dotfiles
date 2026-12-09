@@ -98,6 +98,33 @@ jobs:
       - name: Install the core group
         run: krypt deps --config .krypt.toml --group core
 
+      # Scoop apps like starship and python use env_add_path to update
+      # HKCU\Environment\Path rather than shimming into ~\scoop\shims. GitHub
+      # Actions does not reload the Windows User Registry PATH between steps,
+      # so export any new entries to GITHUB_PATH just like a fresh Windows
+      # shell would.
+      - name: Export scoop User PATH entries
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $current = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in ($env:PATH -split ';')) {
+            $trimmed = $entry.Trim().TrimEnd('\')
+            if ($trimmed) { [void]$current.Add($trimmed) }
+          }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath) {
+            foreach ($entry in ($userPath -split ';')) {
+              $clean = $entry.Trim()
+              $normalized = $clean.TrimEnd('\')
+              if ($normalized -and $current.Add($normalized)) {
+                $clean
+                Add-Content -LiteralPath $env:GITHUB_PATH -Value $clean -Encoding utf8NoBOM
+              }
+            }
+          }
+
       - name: A second run finds core installed
         run: |
           out=$(krypt deps --config .krypt.toml --group core)
@@ -147,6 +174,9 @@ jobs:
             Remove-Item Env:STARSHIP_SHELL -ErrorAction Ignore
             $env:TERM = 'dumb'
             . $p
+            if (-not (Get-Command starship -CommandType Application -ErrorAction Ignore)) {
+              throw 'starship not found on PATH after loading profile; TERM=dumb check would be vacuous'
+            }
             # Invoke prompt so reverting the guard actually triggers starship::print.
             prompt | Out-Null
             if ($env:STARSHIP_SHELL) {
