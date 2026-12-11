@@ -10,6 +10,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Weekly, for this workflow's own upstream download (the tmxr release); every
+    # job using the action re-resolves krypt's release anyway.
+    - cron: '23 7 * * 1'
 
 permissions:
   contents: read
@@ -38,13 +42,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          cache: false
-          rustflags: ''
-
       - uses: ./.github/actions/krypt
 
       - name: Install fish
@@ -72,11 +69,14 @@ jobs:
             shasum -a 256 -c tmxr-v*-"$TARGET.$ARCHIVE.sha256"
           fi
           mkdir tmxr
+          # The windows-latest image ships no unzip, so the zip is expanded with
+          # pwsh; bash expands the version glob so PowerShell never has to.
+          set -- tmxr-v*-"$TARGET.$ARCHIVE"
           if [ "$ARCHIVE" = zip ]; then
-            unzip -q tmxr-v*-"$TARGET.zip" -d tmxr
+            pwsh -NoProfile -Command "Expand-Archive -Force -LiteralPath '$1' -DestinationPath tmxr"
             cygpath -w "$PWD/tmxr" >>"$GITHUB_PATH"
           else
-            tar -xzf tmxr-v*-"$TARGET.tar.gz" -C tmxr
+            tar -xzf "$1" -C tmxr
             echo "$PWD/tmxr" >>"$GITHUB_PATH"
           fi
 

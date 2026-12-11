@@ -2,8 +2,8 @@
 # Runs `krypt system root` on a fresh Arch container as a non-root user with
 # paru, the way a new machine runs it, and checks that every file in .root/
 # landed, the UKI was built and the services are enabled. Runs as root in an
-# archlinux container with base-devel, git and sudo installed and `krypt` on
-# PATH; it creates the user, and puts this checkout where `krypt init` would
+# archlinux container with base-devel, git, sudo and curl installed and `krypt`
+# on PATH; it creates the user, and puts this checkout where `krypt init` would
 # have cloned the repo.
 set -euo pipefail
 

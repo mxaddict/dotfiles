@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Weekly, for this workflow's own upstream steps (the root install, the
+    # deploy checks); every job using the action re-resolves krypt's release.
+    - cron: '8 7 * * 1'
 
 permissions:
   contents: read
@@ -22,13 +26,6 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install Rust
-        uses: actions-rust-lang/setup-rust-toolchain@v1
-        with:
-          toolchain: stable
-          cache: false
-          rustflags: ''
 
       - uses: ./.github/actions/krypt
 
@@ -58,18 +55,11 @@ jobs:
         shell: bash
     steps:
       - name: Prepare pacman
-        run: pacman -Syu --noconfirm --needed base-devel git sudo
+        run: pacman -Syu --noconfirm --needed base-devel git sudo curl
 
       - uses: actions/checkout@v5
 
-      - name: Install Rust
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
       - uses: ./.github/actions/krypt
-        with:
-          cache-key: arch
 
       - name: Install the root configs and verify
         run: ./.github/scripts/test-root.sh

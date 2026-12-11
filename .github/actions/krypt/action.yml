@@ -1,28 +1,30 @@
 name: Install krypt
 description: >
-  Build krypt from the tip of kryptic-sh/krypt main and put it on PATH, cached
-  per krypt commit. Needs git, cargo and a C compiler on the runner.
-
-inputs:
-  cache-key:
-    description: >
-      Separates binaries that must not be shared between jobs on the same runner
-      OS, such as builds for different Linux distro containers.
-    required: false
-    default: native
+  Download the latest krypt release binary for this runner from GitHub Releases
+  and put it on PATH. The cache is keyed by release tag, runner OS and
+  architecture. Needs curl, and sha256sum or shasum to verify the download;
+  extraction uses tar on Linux and macOS and pwsh on Windows.
 
 runs:
   using: composite
   steps:
-    # The dotfiles rely on krypt behaviour newer than its latest release
-    # (platform lists, cargo: deps entries, deps --check), so build main.
-    - name: Resolve krypt revision
+    # The redirect of /releases/latest names the newest tag, so this needs no
+    # API token, and no gh, jq or python: the Arch container job has none of
+    # them, so it resolves the redirect with plain curl.
+    - name: Resolve the latest krypt release
       id: krypt
       shell: bash
       run: |
-        rev=$(git ls-remote https://github.com/kryptic-sh/krypt.git refs/heads/main | cut -f1)
-        [ -n "$rev" ] || { echo "::error::could not resolve krypt main"; exit 1; }
-        echo "rev=$rev" >> "$GITHUB_OUTPUT"
+        url=$(curl -fsSLI --retry 3 --retry-delay 5 -o /dev/null \
+          -w '%{url_effective}' \
+          https://github.com/kryptic-sh/krypt/releases/latest) ||
+          { echo "::error::could not resolve the latest krypt release"; exit 1; }
+        tag=${url##*/}
+        case "$tag" in
+          v[0-9]*) ;;
+          *) echo "::error::$url does not name a krypt release"; exit 1 ;;
+        esac
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
     - name: Cache krypt
       id: cache
@@ -30,17 +32,73 @@ runs:
       with:
         path: ${{ runner.temp }}/krypt
         key:
-          krypt-${{ runner.os }}-${{ inputs.cache-key }}-${{
-          steps.krypt.outputs.rev }}
+          krypt-${{ runner.os }}-${{ runner.arch }}-${{ steps.krypt.outputs.tag
+          }}
 
-    - name: Build krypt
+    # A target with no published binary fails here rather than falling back to
+    # a build.
+    - name: Download krypt
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      run: >
-        cargo install --locked --git https://github.com/kryptic-sh/krypt.git
-        --rev ${{ steps.krypt.outputs.rev }} --root "${{ runner.temp }}/krypt"
-        krypt-cli
+      env:
+        TAG: ${{ steps.krypt.outputs.tag }}
+        KRYPT_ROOT: ${{ runner.temp }}/krypt
+      run: |
+        case "$(uname -s)" in
+          Linux) os=linux ;;
+          Darwin) os=darwin ;;
+          MINGW* | MSYS* | CYGWIN*) os=windows ;;
+          *) echo "::error::unsupported platform $(uname -s) $(uname -m)"; exit 1 ;;
+        esac
+        case "$(uname -m)" in
+          x86_64 | amd64 | AMD64) arch=x86_64 ;;
+          aarch64 | arm64 | ARM64) arch=aarch64 ;;
+          *) echo "::error::unsupported platform $(uname -s) $(uname -m)"; exit 1 ;;
+        esac
+        bin=krypt
+        case "$os/$arch" in
+          linux/x86_64) target=x86_64-unknown-linux-gnu; ext=tar.gz ;;
+          linux/aarch64) target=aarch64-unknown-linux-gnu; ext=tar.gz ;;
+          darwin/x86_64) target=x86_64-apple-darwin; ext=tar.gz ;;
+          darwin/aarch64) target=aarch64-apple-darwin; ext=tar.gz ;;
+          windows/x86_64) target=x86_64-pc-windows-msvc; ext=zip; bin=krypt.exe ;;
+          *) echo "::error::unsupported platform $(uname -s) $(uname -m)"; exit 1 ;;
+        esac
+
+        asset=krypt-$TAG-$target.$ext
+        url=https://github.com/kryptic-sh/krypt/releases/download/$TAG/$asset
+        mkdir -p "$KRYPT_ROOT/bin"
+        cd "$KRYPT_ROOT" || exit 1
+        curl -fsSL --retry 3 --retry-delay 5 -o "$asset" "$url"
+        curl -fsSL --retry 3 --retry-delay 5 -o "$asset.sha256" "$url.sha256"
+
+        # The checksum detects a corrupted download; the release is not signed,
+        # so it is not a trust boundary.
+        if command -v sha256sum >/dev/null; then
+          sha256sum -c "$asset.sha256"
+        elif command -v shasum >/dev/null; then
+          shasum -a 256 -c "$asset.sha256"
+        else
+          echo "::error::neither sha256sum nor shasum is available to verify $asset"
+          exit 1
+        fi
+
+        # The windows-latest image ships no unzip; it ships pwsh. Both arms
+        # extract into the cache root, so only the binary reaches bin/.
+        case "$ext" in
+          zip) pwsh -NoProfile -Command \
+            "Expand-Archive -Force -LiteralPath '$asset' -DestinationPath '$KRYPT_ROOT'" ;;
+          *) tar -xzf "$asset" ./krypt ;;
+        esac
+        mv "$KRYPT_ROOT/$bin" "$KRYPT_ROOT/bin/$bin"
+        rm -f "$asset" "$asset.sha256"
 
     - name: Add krypt to PATH
       shell: bash
       run: echo "${{ runner.temp }}/krypt/bin" >> "$GITHUB_PATH"
+
+    # A wrong-architecture, wrong-glibc or half-restored cache fails here
+    # rather than at first use.
+    - name: Verify krypt runs
+      shell: bash
+      run: krypt --version
