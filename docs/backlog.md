@@ -30,6 +30,10 @@
 - **Declined: `CODEX_INSTALL_DIR=~/.local/bin` on Windows.** The installer turns
   its install dir into a junction to the current release, which would replace
   `~/.local/bin` and everything in it.
+- **The `agents` workflow is already red on `windows-latest`**, at
+  `krypt system agents exited with 1` (run `48895916357`, 2026-12-11). The
+  failure has not been investigated, so the weekly canary there is red before it
+  can say anything about a release.
 - **Shims, not symlinks, on Windows.** Windows gives a symlinked exe the link's
   path as its own: pwsh started through one looked for its DLLs beside the link
   and failed. A symlinked codex still ran its sandbox in a test, but the shim
@@ -117,18 +121,26 @@
   PowerShell does not read it. Options: resolve the Documents known folder
   unless `HOME` is overridden (keeps sandboxed runs working), or set
   `[paths] DOCUMENTS` per machine. Not an issue on the current machine.
-- **Dotfiles CI builds krypt `main`** (`.github/actions/krypt`) because the
-  manifests used features unreleased at the time: per-platform `[[command]]`
-  overrides, `platform` lists, `cargo:` deps entries and `krypt deps --check`.
-  Everything the manifests use has shipped as of krypt **0.4.1** (2026-09-21:
-  scoop buckets and state, the recorded-repo lookup, `krypt adopt`), which is
-  `krypt_min`, and it is on GitHub Releases, the tap, the scoop bucket and the
-  AUR. `setup.yml` can switch from building `main` to that release binary.
-  Tracking `main` unpinned still means a krypt commit can turn this repo's CI
-  red with no dotfiles change; pinning a tag makes runs reproducible at the cost
-  of no longer exercising new krypt changes. Needs a decision.
 - **krypt's own open items** (notify backends, interactive steps, CI toolchain)
   are tracked in `kryptic-sh/krypt` under `docs/backlog.md`.
+- **CI runs the published krypt release binary, whose highest required symbol is
+  `GLIBC_2.39`.** That is the `x86_64-unknown-linux-gnu` asset, which
+  `.github/actions/krypt` now downloads (`objdump -T` on the real v0.7.0 asset
+  lists nothing newer). Everything in `.krypt` parses with that build, and the
+  runners and container images CI uses are newer today, but nothing pins that:
+  if a krypt release ever needs a newer glibc than an image provides, that image
+  fails at the action's `krypt --version` step with no dotfiles change here,
+  which is the point of the check. krypt also publishes
+  `x86_64-unknown-linux-musl`, which would remove the coupling; nothing in this
+  repo has run that build. Decided here: CI follows the newest release, resolved
+  at run time, so a broken release reddens CI with no dotfiles change — an
+  accepted trade, and what the weekly schedules exist to surface. Considered and
+  declined: comparing the resolved tag against `krypt_min` (`.krypt.toml`)
+  inside CI, which nothing does today, so nothing automated notices a floor
+  bumped ahead of the newest release. Accepted, because a bash version
+  comparison would duplicate the ordering krypt already implements for its own
+  warning, and the exposure is a floor that only shows up in the warning the
+  next `krypt update` prints.
 
 ## Not ported to Windows
 
