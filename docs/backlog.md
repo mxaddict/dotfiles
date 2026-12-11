@@ -17,12 +17,6 @@
   `PATH` lines miss them; the `agents` job would fail on that. opencode's docs
   give the script for macOS and Linux only (choco, scoop, npm or mise on
   Windows), but it handles Git Bash on Windows (`MINGW*` → `windows-x64`).
-- **Package-manager opencode stays installed on existing machines.** opencode
-  left the `dev` group (pacman, brew, scoop), but nothing uninstalls it, and
-  opencode's installer skips when the `opencode` on PATH is already the latest,
-  which makes `krypt system agents` fail with a message naming it. Remove it by
-  hand (`sudo pacman -Rns opencode`, `brew uninstall opencode`); scoop's was
-  removed on the first Windows machine.
 - **opencode cannot update itself on Windows.** Its self-update pipes
   `opencode.ai/install` into bare `bash`, which on Windows is the WSL launcher:
   with WSL installed, the install lands inside WSL. `krypt update` keeps it
@@ -44,29 +38,6 @@
 
 ## Windows machine state
 
-- **Machines set up with winget keep those installs.** The Windows groups moved
-  from winget to scoop, and nothing uninstalls the winget copies, so a machine
-  that ran the old `krypt deps` has both (e.g. `Git.Git` under `Program Files`
-  and scoop's `git`). Which one runs depends on `PATH` order; removing the
-  winget ones is a manual `winget uninstall` per package. Done on the first
-  Windows machine on 2026-09-21, which found: close winget's Alacritty and
-  anything running its Git Bash first, since both are files in use (Claude
-  Code's Bash tool is one: point `CLAUDE_CODE_GIT_BASH_PATH` at scoop's
-  `apps\git\current\bin\bash.exe` before removing `Git.Git`). The Neovim and
-  starship MSIs failed under `winget uninstall --silent` with 1603, but
-  `msiexec /x {product-code} /qn` run elevated removed them (so did GitHub CLI
-  and Node). Unverified: that Terminal's default `PowerShell` profile moves to
-  scoop's pwsh once winget's `Microsoft.PowerShell` is gone. Two traps:
-  - **rustup**: winget's uninstall runs `rustup self uninstall`, which deletes
-    `~/.cargo` and `~/.rustup` (toolchains and `cargo install`ed tools). Scoop's
-    rustup keeps both in `~/scoop/persist/rustup`, so move them there before
-    `scoop install rustup`, then delete only the `Rustup` key under
-    `HKCU\...\Uninstall` so winget forgets it.
-  - **Thunderbird/Firefox**: a new install location is a new "install" to
-    Mozilla, which makes itself a fresh profile. Before first start, point
-    `Default=` for the install in `profiles.ini` and `installs.ini` at the
-    existing profile (the install's hash only appears after one start, so start
-    once, close, fix, start again).
 - **Elevated sessions cannot cross most of scoop's `current` junctions.** An SSH
   login (always elevated) is refused "The path cannot be traversed because it
   contains an untrusted mount point" (seen 2026-11-27 on Windows 11 Pro 26300
@@ -184,9 +155,6 @@ its plugins, so the repo deploys no tmxr config, and `t` is a shell alias for
   `session-created`). Verified with tmxr 0.9.0 on a scratch `-L` server: a
   three-window session came back with five, and would gain two more on every
   restart. Revisit once tmxr skips the hook on restore.
-- **tmux stays installed on existing machines.** It left the `core` deps group,
-  but `krypt deps` installs only; remove the package by hand where it is no
-  longer wanted.
 - **PowerShell's OSC 9;9 prompt hook is unverified under tmxr.** The profile's
   `Invoke-Starship-PreCommand` announces the directory so tmxr's splits open
   there on Windows, as tmxr's README describes; nobody has yet split a pane in
@@ -198,20 +166,6 @@ lyr replaced waybar and swaync on 2026-10-26: Hyprland starts it, and the
 notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
 `lyr` subcommands.
 
-- **waybar's package stays installed until removed by hand on each machine.**
-  The dotfiles dropped waybar on 2026-11-08, but `krypt deps` only installs, so
-  machines that had it keep it; nothing starts it, so it is only disk space.
-  `sudo pacman -Rns waybar` removes it. Done on `slowassdell` (2026-10-26) and
-  `mxaddict-pc` (2026-11-08).
-- **swaync's package stays installed until removed by hand on each machine.**
-  The dotfiles dropped swaync on 2026-11-02, but `krypt deps` only installs, so
-  machines that had it keep it, and with it a D-Bus activation file
-  (`/usr/share/dbus-1/services/org.erikreider.swaync.service`): the first
-  notification sent while nothing owns `org.freedesktop.Notifications` starts
-  swaync, which keeps the name, and lyr leaves notifications to it. Removing it
-  takes `sudo pacman -Rns swaync`, then `systemctl --user stop swaync` if it is
-  running, then restarting lyr so it claims the name. Done on `slowassdell`
-  (2026-10-26) and `mxaddict-pc` (2026-11-02).
 - **lyr is off by default on macOS and Windows**, by the owner's choice on
   2026-10-26: the `kryptic` group installs it there (`kryptic-sh/tap/lyr`,
   `kryptic-sh/lyr`), but nothing starts it, since only `hyprland.lua` runs it.
@@ -363,52 +317,11 @@ Homebrew/scoop catalogs, with no fix available inside the manifest:
   bundle, so no Dock/Finder launch), or another terminal on macOS. The macOS
   entry point in `.config/alacritty/` still deploys for a manual install.
 
-### Arch machine package state (audited 2026-11-01)
-
-An audit of the Arch machine removed every orphan `pacman -Qtd` reported (59
-packages, ~940 MiB) after checking that no installed ELF file under `/usr/bin`,
-`/usr/lib`, `/usr/lib32`, `/usr/libexec` or `/opt` names any of their sonames.
-`.config/paru/paru.conf` now enables `RemoveMake` and `CleanAfter`, which was
-the cause of most of them. That file replaces `/etc/paru.conf` instead of
-extending it, so it `Include`s the system config first; dropping that line
-silently turns off `PgpFetch`, `Devel`, `Provides` and `DevelSuffixes`. What the
-audit raised and did not settle:
-
-- **`sway` and `rofi` are installed but in no deps group.** The machine runs
-  Hyprland (the `hyprland` group); `sway` pulls `wlroots0.20`, and `rofi` is
-  configured under `.config/rofi/` while the `hyprland` group never names it.
-  Decision: add both to a group, or uninstall them. `sway`'s old `wlroots0.19`
-  was removed in the audit, so nothing depends on the leftover.
-- **`wpebackend-fdo` and `libwpe` exist in no repository and no AUR package any
-  more.** Both are marked foreign; `wpebackend-fdo` is explicitly installed and
-  `libwpe` is its only dependant. No installed binary names
-  `libWPEBackend-fdo-1.0.so`, so nothing uses them, and neither can be
-  reinstalled or upgraded once removed. Probably left from a `webkit2gtk` WPE
-  backend that moved on. Not removed: they were explicit, so the intent behind
-  installing them is unknown.
-- **`paru-debug` 2.1.0 is a stale debug package** from a local `paru` build;
-  `paru` itself is 2.2.0, and no other `-debug` package is installed. Removable
-  with no effect on `paru`.
-- **`breeze` (38.79 MiB) is declared in the `apps` group, but only its
-  `breeze-cursors` dependency is in use** — the `Breeze_Light` cursor named by
-  `.config/gtk-3.0/settings.ini`, `.config/gtk-4.0/settings.ini`,
-  `.config/dconf/user.ini` and `hyprland.lua`. Its other dependency,
-  `breeze-icons`, is required by `kiconthemes` for `hyprqt6engine`, so it stays
-  either way; nothing reads the Plasma style itself, since
-  `QT_QPA_PLATFORMTHEME` is `hyprqt6engine`. Option: swap `breeze` for
-  `breeze-cursors` in the group. Unverified: whether `hyprqt6engine` falls back
-  to the Breeze style for anything.
-- **`openbox` was installed by hand and removed in the audit** (it shipped
-  eleven GTK2 themes under `/usr/share/themes` that nothing selects).
-- **The caches were not cleaned**: `/var/cache/pacman/pkg` holds 5.1 GiB over
-  1638 package files and `~/.cache/paru` 1.2 GiB. `CleanAfter` only covers paru
-  builds from now on; the existing 1.2 GiB and the pacman cache need `paru -Sc`
-  / `paccache -r` by hand. No retention policy is configured and no `paccache`
-  timer is enabled.
-- **Not reviewed:** the 181 packages `pacman -Qt` lists that are kept only by
-  another package's `optdepends`. They are not orphans and were left alone; no
-  judgement was formed about whether the optional features they serve are
-  wanted.
+- **`.config/paru/paru.conf` replaces `/etc/paru.conf` instead of extending
+  it.** It `Include`s the system config first; dropping that line silently turns
+  off `PgpFetch`, `Devel`, `Provides` and `DevelSuffixes`. `RemoveMake` and
+  `CleanAfter` are enabled there so paru no longer leaves build dependencies
+  behind in the cache.
 
 ## Git
 
