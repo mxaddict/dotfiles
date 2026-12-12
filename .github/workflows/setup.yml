@@ -69,6 +69,28 @@ jobs:
           brew install neovim
           nvim --version | Select-Object -First 1
 
+      # LazyVim enables mason.nvim, and its treesitter util installs the
+      # `tree-sitter` CLI through mason on first start — asynchronously. A
+      # non-interactive `Lazy! sync` exits before that install finishes, so
+      # nvim-treesitter `main`'s spec `build` still reports "Unmet requirements
+      # for nvim-treesitter `main`: ❌ tree-sitter (CLI)" and aborts.
+      # Installing it here keeps the check from racing that install; on an
+      # interactive machine the install completes seconds later and the message
+      # goes away.
+      - name: Install tree-sitter-cli (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          npm install --global tree-sitter-cli
+          if ($LASTEXITCODE -ne 0) { throw "tree-sitter-cli install exited with $LASTEXITCODE" }
+          tree-sitter --version
+
+      - name: Install tree-sitter-cli (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install tree-sitter-cli
+          if ($LASTEXITCODE -ne 0) { throw "tree-sitter-cli install exited with $LASTEXITCODE" }
+          tree-sitter --version
+
       - name: Deploy and verify
         run: ./.github/scripts/test-setup.ps1
 
