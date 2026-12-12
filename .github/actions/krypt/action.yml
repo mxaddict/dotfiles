@@ -26,6 +26,10 @@ runs:
         esac
         echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
+    # A cache step has no shell to expand $RUNNER_TEMP, so the expression in
+    # `with:` is the only way to give it a value. The runner translates that
+    # value for the container just as it translates the shell steps' env var,
+    # so both name the same directory.
     - name: Cache krypt
       id: cache
       uses: actions/cache@v6
@@ -42,8 +46,11 @@ runs:
       shell: bash
       env:
         TAG: ${{ steps.krypt.outputs.tag }}
-        KRYPT_ROOT: ${{ runner.temp }}/krypt
       run: |
+        # In a container job the runner rewrites the temp path, so the expression
+        # and the env var name different paths from here; use the env var.
+        root="${RUNNER_TEMP:?RUNNER_TEMP is not set}/krypt"
+
         case "$(uname -s)" in
           Linux) os=linux ;;
           Darwin) os=darwin ;;
@@ -67,8 +74,8 @@ runs:
 
         asset=krypt-$TAG-$target.$ext
         url=https://github.com/kryptic-sh/krypt/releases/download/$TAG/$asset
-        mkdir -p "$KRYPT_ROOT/bin"
-        cd "$KRYPT_ROOT" || exit 1
+        mkdir -p "$root/bin"
+        cd "$root" || exit 1
         curl -fsSL --retry 3 --retry-delay 5 -o "$asset" "$url"
         curl -fsSL --retry 3 --retry-delay 5 -o "$asset.sha256" "$url.sha256"
 
@@ -87,15 +94,17 @@ runs:
         # extract into the cache root, so only the binary reaches bin/.
         case "$ext" in
           zip) pwsh -NoProfile -Command \
-            "Expand-Archive -Force -LiteralPath '$asset' -DestinationPath '$KRYPT_ROOT'" ;;
+            "Expand-Archive -Force -LiteralPath '$asset' -DestinationPath '$root'" ;;
           *) tar -xzf "$asset" ./krypt ;;
         esac
-        mv "$KRYPT_ROOT/$bin" "$KRYPT_ROOT/bin/$bin"
+        mv "$root/$bin" "$root/bin/$bin"
         rm -f "$asset" "$asset.sha256"
 
     - name: Add krypt to PATH
       shell: bash
-      run: echo "${{ runner.temp }}/krypt/bin" >> "$GITHUB_PATH"
+      run:
+        echo "${RUNNER_TEMP:?RUNNER_TEMP is not set}/krypt/bin" >>
+        "$GITHUB_PATH"
 
     # A wrong-architecture, wrong-glibc or half-restored cache fails here
     # rather than at first use.
