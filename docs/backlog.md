@@ -30,10 +30,14 @@
 - **Declined: `CODEX_INSTALL_DIR=~/.local/bin` on Windows.** The installer turns
   its install dir into a junction to the current release, which would replace
   `~/.local/bin` and everything in it.
-- **The `agents` workflow is already red on `windows-latest`**, at
-  `krypt system agents exited with 1` (run `48895916357`, 2026-12-11). The
-  failure has not been investigated, so the weekly canary there is red before it
-  can say anything about a release.
+- **`windows-latest` ships no `unzip`.** The same image change that made
+  `session`'s tmxr step expand its zip with `Expand-Archive` removed it, and
+  opencode's installer unpacks its release zip with `unzip`: the Windows
+  `agents` job failed at that step alone (run `48953406941`, 2026-12-12, where
+  claude, codex and the codex shim each exited 0). `agents.yml` now installs
+  scoop's `unzip` before the smoke test. A machine whose Git Bash has no `unzip`
+  fails the same way, so the Windows `system agents` command now checks for it
+  first and throws a message that says what is missing.
 - **Shims, not symlinks, on Windows.** Windows gives a symlinked exe the link's
   path as its own: pwsh started through one looked for its DLLs beside the link
   and failed. A symlinked codex still ran its sandbox in a test, but the shim
