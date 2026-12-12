@@ -92,6 +92,43 @@ jobs:
           done < <(git ls-files '*.toml')
           exit "$fail"
 
+  git-config:
+    name: git config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # A syntax error in the tracked git config otherwise only shows when git
+      # reads it on a machine. Only syntax is checked, not values: `autocrlf =
+      # maybe` parses cleanly here and still breaks git later. A misspelled key
+      # is valid config, not this check's business.
+      - name: Parse git config files
+        run: |
+          # The probe and the loop call the same `check`, which is the only place
+          # a parse error becomes a failure — so the probe exercises the guard
+          # the loop relies on. Drop `|| fail=1` there and this job goes red
+          # instead of passing on a broken config.
+          fail=0
+          check() { git config --file "$1" --list || fail=1; }
+
+          probe="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitconfig-probe"
+          printf '[unterminated\n' > "$probe"
+          check "$probe" > /dev/null 2>&1
+          [ "$fail" -eq 1 ] || { echo "broken config did not set fail"; exit 1; }
+
+          fail=0
+          count=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || { echo "== skip (missing) $f =="; continue; }
+            echo "== gitconfig $f =="
+            count=$((count + 1))
+            # No --includes: --file does not follow includes by default, so an
+            # untracked, machine-local ~/.gitconfig.local cannot change the
+            # result. Passing --includes would make the check depend on it.
+            check "$f" > /dev/null
+          done < <(git ls-files '*.gitconfig*')
+          [ "$count" -gt 0 ] || { echo "no gitconfig files checked"; exit 1; }
+          exit "$fail"
+
   fish:
     name: fish syntax
     runs-on: ubuntu-latest
