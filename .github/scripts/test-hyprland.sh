@@ -9,6 +9,23 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+# Hyprland refuses to run as root (NInit::isSudo() on euid 0), and a container
+# step is root, so re-exec the script as an unprivileged user. PATH comes along:
+# that is how the runner hands over the krypt binary from $RUNNER_TEMP.
+if ((EUID == 0)); then
+    for tool in useradd sudo; do
+        command -v "$tool" >/dev/null || {
+            echo "::error::$tool is missing, so the check cannot run as an unprivileged user" >&2
+            exit 1
+        }
+    done
+    user=verify
+    id -u "$user" >/dev/null 2>&1 || useradd -m "$user"
+    exec sudo -u "$user" env PATH="$PATH" \
+        bash "$repo/.github/scripts/test-hyprland.sh"
+fi
+
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-hypr-XXXXXX")
 trap 'rm -rf "$sandbox"' EXIT
 
@@ -37,12 +54,9 @@ config="$hypr_dir/hyprland.lua"
 [[ -f "$hypr_dir/workspaces.lua" ]] || touch "$hypr_dir/workspaces.lua"
 
 # Container steps run as root and Hyprland refuses root (NInit::isSudo() on
-# euid 0). Verify mode returns before it creates a display or a backend, so
-# nothing compositor-shaped starts as root here; --i-am-really-stupid is
-# upstream's own escape hatch for exactly that euid check, and it is passed only
-# when we actually are root, so a real machine's run is the plain one.
+# euid 0), which the re-exec above avoids. Verify mode returns before it creates
+# a display or a backend, so nothing compositor-shaped starts at all.
 args=(--verify-config)
-((EUID == 0)) && args+=(--i-am-really-stupid)
 
 # The exit code and the parser's `config ok` are the same condition today, so
 # the grep adds no coverage: it exists so an upstream wording change turns into
@@ -51,6 +65,14 @@ args=(--verify-config)
 # goes to stdout in every case, so a caller can read what it said.
 verify_config() {
     local file=$1 output status=0
+
+    # The re-exec above means this never holds; fail loudly if it ever does,
+    # because Hyprland does not run past its euid check as root.
+    if ((EUID == 0)); then
+        echo "::error::Hyprland --verify-config would run as root" >&2
+        return 1
+    fi
+
     output=$(Hyprland "${args[@]}" -c "$file" 2>&1) || status=$?
     printf '%s\n' "$output"
     if ((status != 0)); then

@@ -101,9 +101,9 @@ jobs:
   # that mode creates no display or backend, so a headless container is not the
   # obstacle. What a bare container step still lacks is XDG_RUNTIME_DIR, which
   # Hyprland requires before any config work, and it runs as root, which
-  # Hyprland refuses; the script provides the first and passes upstream's
-  # escape hatch for the second. Arch only, because hyprland comes from its
-  # repos.
+  # Hyprland refuses; the script provides the first and re-execs itself as an
+  # unprivileged user (through sudo, installed below) for the second. Arch only,
+  # because hyprland comes from its repos.
   hypr:
     name: hyprland config (arch)
     runs-on: ubuntu-latest
@@ -113,7 +113,7 @@ jobs:
         shell: bash
     steps:
       - name: Prepare pacman
-        run: pacman -Syu --noconfirm --needed git curl hyprland
+        run: pacman -Syu --noconfirm --needed git curl sudo hyprland
 
       - uses: actions/checkout@v5
 
