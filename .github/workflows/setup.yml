@@ -37,6 +37,17 @@ jobs:
           & $python -I .github/scripts/test_md2adf.py
           if ($LASTEXITCODE -ne 0) { throw "md2adf tests failed on $python" }
 
+      # test-setup.ps1 loads the deployed fish config on Linux and macOS.
+      - name: Install fish (Linux)
+        if: runner.os == 'Linux'
+        run:
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          fish
+
+      - name: Install fish (macOS)
+        if: runner.os == 'macOS'
+        run: brew install fish
+
       - name: Deploy and verify
         run: ./.github/scripts/test-setup.ps1
 

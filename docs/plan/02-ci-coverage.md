@@ -1,26 +1,19 @@
 # CI coverage
 
-CI today proves that the files parse (`lint.yml`), that `krypt link` puts each
-one where its tool reads it on Linux, macOS and Windows (`setup.yml` with
+CI today proves that the files parse (`lint.yml`), that the tracked git config
+parses (`lint.yml`'s `git-config` job), that `krypt link` puts each one where
+its tool reads it on Linux, macOS and Windows and that the deployed PowerShell
+profile and fish config load with their functions checked (`setup.yml` with
 `test-setup.ps1`), that every package resolves and `core` installs (`deps.yml`),
 that `krypt system root` works on Arch (`setup.yml`'s `root` job) and that the
-agent CLIs install (`agents.yml`). What it does not prove is that the deployed
-configs load in the programs that read them: only the PowerShell profile is
-loaded and checked today.
+agent CLIs install (`agents.yml`). What it does not prove is the rest of this
+phase: the Hyprland and Neovim configs, the manifest cross-check and the setup
+wizard below.
 
 Each step below is its own commit, pushed when green. Order is by value for the
 effort.
 
-## 1. Load the fish config
-
-The PowerShell profile is dot-sourced in `test-setup.ps1` and its functions are
-checked; the fish config only gets `fish --no-execute`, which catches syntax
-errors and nothing else. On Linux and macOS, start fish on the deployed
-`config.fish` and check the aliases resolve (`functions -q t ta tn ls cat ...`),
-mirroring the PowerShell checks. `setup.yml` does not install fish; the `agents`
-workflow shows how (apt on Linux, brew on macOS).
-
-## 2. Verify the Hyprland config
+## 1. Verify the Hyprland config
 
 `Hyprland --verify-config -c <file>` parses the Lua config without starting the
 compositor. Checked locally (Hyprland on `mxaddict-pc`, 2026-11-10): it prints
@@ -33,7 +26,7 @@ Unverified: whether `--verify-config` runs in a container with no GPU and no
 Wayland session. Prove that first; if it does not, this step goes to the backlog
 with the reason.
 
-## 3. Load the Neovim config
+## 2. Load the Neovim config
 
 Start Neovim headless on the deployed config and fail on any error output.
 Checked locally in a throwaway home (2026-11-10):
@@ -44,7 +37,7 @@ check red with a deliberately broken plugin spec before trusting it. Mason
 starts installing tools during the sync and aborts them on exit; that output is
 noise to filter, not a failure.
 
-## 4. Check the manifests agree with the tree
+## 3. Check the manifests agree with the tree
 
 A script over `.krypt/*.toml` and `git ls-files`, run in `lint.yml`:
 
@@ -62,17 +55,12 @@ The third check fails today on `.agents/`, `.codex/config.toml`,
 backlog's "Decisions needed" asks about. Either that decision lands first, or
 those four start on the exception list with a pointer to the backlog entry.
 
-## 5. Run the setup wizard non-interactively
+## 4. Run the setup wizard non-interactively
 
 `krypt setup --yes --skip-hooks` fills every prompt with its default and runs
 the writers (`gitconfig`, `hypr_vars`, ...), which no CI job runs today. Run it
 in `test-setup.ps1`'s sandbox and check what each writer produced, for example
 that `~/.gitconfig.local` parses with `git config --file`.
-
-## 6. Parse the git config
-
-`git config --file .gitconfig --list` in `lint.yml`. Cheap, and a typo in the
-`.gitconfig` otherwise only shows when git reads it on a machine.
 
 ## Not in this phase
 

@@ -208,6 +208,128 @@ try {
         } -args $profilePath 2>&1
         if ($LASTEXITCODE -ne 0) { $failures.Add("PowerShell profile tmux-256color TERM fallback failed: $termOut") }
     }
+
+    # Load the fish config the way a shell does: fish inherits the sandboxed
+    # HOME, so it reads the deployed ~/.config/fish/config.fish. Only problems
+    # go to stdout, as `check: ...`, followed by the `fish-config-check-ran`
+    # marker the script ends with: nothing prints that by accident, so its
+    # presence is the proof the whole check ran to its end. stderr is printed
+    # either way, but a config fish could not load is reported on its own: fish
+    # marks that with `config.fish (line N):` and `from sourcing file
+    # .../config.fish`, and a config that failed leaves every function it
+    # defines missing, so the checks then report that one cause again. A
+    # `source` the config runs of a file that is not there is not that failure:
+    # the config loaded and its lines after the failed `source` ran, so it is
+    # reported on its own and the checks still say what they find. Other stderr
+    # is not a failure, since the tools it probes may complain on a bare runner.
+    if ($os -ne 'windows') {
+        if (-not (Get-Command fish -ErrorAction Ignore)) {
+            $failures.Add('fish is not installed')
+        } else {
+            $fishCheck = @'
+set -l required h hj hjk gl cat l cl n nv vi gg s q nav tree
+set -l failed 0
+set -l names 0
+for name in $required
+    set names (math $names + 1)
+    if not functions -q $name
+        echo "check: missing function: $name"
+        set failed 1
+    end
+end
+
+# Parity with the PowerShell profile check: the tmxr wrappers run tmxr, and ls,
+# la and ll are eza wrappers. fish ships its own functions under some of these
+# names, so presence alone proves nothing there: fish's `# Defined in ...`,
+# `function ...` and `end` lines are dropped and the rest must be exactly one
+# line equal to the call, the way the profile check compares the whole
+# Definition. So an empty body, an extra line or an extra argument fails.
+set -l bodies t:'tmxr $argv' ta:'tmxr attach $argv' tn:'tmxr new $argv' \
+    ls:'eza --group-directories-first $argv' \
+    la:'ls -aF -- $argv' \
+    ll:'ls -alF -- $argv'
+set -l checked 0
+for body in $bodies
+    set checked (math $checked + 1)
+    set -l fields (string split -m 1 : -- $body)
+    set -l name $fields[1]
+    set -l call $fields[2]
+    if not functions -q $name
+        echo "check: missing function: $name"
+        set failed 1
+        continue
+    end
+    set -l lines (functions $name \
+        | string match -v -r '^\s*# Defined ' \
+        | string match -v -r '^\s*function ' \
+        | string match -v -r '^\s*end$' \
+        | string trim \
+        | string match -v '')
+    if not test (count $lines) -eq 1; or test "$lines" != "$call"
+        echo "check: $name does not run '$call'"
+        set failed 1
+    end
+end
+
+# The end marker, so the caller can tell the checks ran at all: nothing prints
+# this line by accident, so its presence proves the whole script ran to its end.
+echo "fish-config-check-ran $checked bodies, $names names"
+exit $failed
+'@
+            $fishStderr = Join-Path $sandbox 'fish-config.stderr'
+            $fishOut = @(& fish -c $fishCheck 2> $fishStderr | ForEach-Object { "$_" })
+            $fishExit = $LASTEXITCODE
+            $fishOut | ForEach-Object { $_ }
+            $configLines = @(Get-Content -LiteralPath (Join-Path $sandbox '.config' 'fish' 'config.fish') -ErrorAction Ignore)
+            $loadFailed = $false
+            $sourceFailures = @{}
+            foreach ($line in Get-Content -LiteralPath $fishStderr) {
+                "fish stderr: $line"
+                # A `source` of a file that is not there fails without naming
+                # this config, and it is not a load failure: the config loaded,
+                # so its lines after the failed `source` ran. Sourcing the same
+                # missing file again repeats the line, so key the failure on the
+                # file it names and report each one once.
+                if ($line -match 'Error encountered while sourcing file') {
+                    $sourceFile = if ($line -match "'([^']*)'") { $Matches[1] } else { $line }
+                    if (-not $sourceFailures.ContainsKey($sourceFile)) {
+                        $sourceFailures[$sourceFile] = $true
+                        $failures.Add("fish could not source a file the config asks for: $line")
+                    }
+                    continue
+                }
+                # fish abbreviates $HOME to `~`, so the sandbox path never
+                # appears literally: match the path below the home rather than
+                # the file name alone, and only the first line that names it —
+                # the trailer and the source-line echo that follow are the same
+                # failure.
+                if ($loadFailed -or $line -notmatch '\.config/fish/config\.fish') { continue }
+                # fish prints the offending source line just after its
+                # `config.fish (line N):` prefix; read it from the file so the
+                # failure quotes what broke.
+                $detail = $line
+                if ($line -match 'config\.fish \(line (\d+)\)') {
+                    $lineNo = [int]$Matches[1]
+                    if ($lineNo -le $configLines.Count) { $detail = "$line $($configLines[$lineNo - 1].Trim())" }
+                }
+                $failures.Add("fish failed to load the deployed config: $detail")
+                $loadFailed = $true
+            }
+            $problems = @($fishOut | Where-Object { $_ -like 'check: *' })
+            # A config that failed to load leaves every function it defines
+            # missing, so the checks report that same cause again. A failed
+            # `source` is not that: the config loaded, so its checks stand.
+            if (-not $loadFailed) { $problems | ForEach-Object { $failures.Add($_.Substring(7)) } }
+            # A config that replaced the shell (`exec true`), redirected its
+            # output or exited early leaves no marker, so a silent pass proved
+            # nothing. `exit` inside config.fish does not end the `-c` script,
+            # which is why the exit status alone cannot say whether the check
+            # ran: one failure for both, since the missing marker is the cause.
+            if (-not ($fishOut -match '^fish-config-check-ran \d+ bodies, \d+ names$')) {
+                $failures.Add("the fish config check did not run to its end (no 'fish-config-check-ran' marker in its output; fish exited $fishExit)")
+            }
+        }
+    }
 } finally {
     Pop-Location
 }
