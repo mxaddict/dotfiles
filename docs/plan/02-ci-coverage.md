@@ -4,29 +4,17 @@ CI today proves that the files parse (`lint.yml`), that the tracked git config
 parses (`lint.yml`'s `git-config` job), that `krypt link` puts each one where
 its tool reads it on Linux, macOS and Windows and that the deployed PowerShell
 profile, fish config and Neovim config load, the fish functions checked
-(`setup.yml` with `test-setup.ps1`), that every package resolves and `core`
-installs (`deps.yml`), that `krypt system root` works on Arch (`setup.yml`'s
-`root` job) and that the agent CLIs install (`agents.yml`). What it does not
-prove is the rest of this phase: the Hyprland config, the manifest cross-check
-and the setup wizard below.
+(`setup.yml` with `test-setup.ps1`), that the deployed Hyprland config verifies
+in an Arch container, headless and as a non-root user (`setup.yml`'s `hypr`
+job), that every package resolves and `core` installs (`deps.yml`), that
+`krypt system root` works on Arch (`setup.yml`'s `root` job) and that the agent
+CLIs install (`agents.yml`). What it does not prove is the rest of this phase:
+the manifest cross-check and the setup wizard below.
 
 Each step below is its own commit, pushed when green. Order is by value for the
 effort.
 
-## 1. Verify the Hyprland config
-
-`Hyprland --verify-config -c <file>` parses the Lua config without starting the
-compositor. Checked locally (Hyprland on `mxaddict-pc`, 2026-11-10): it prints
-`config ok` and exits 0 on the deployed config, and exits 1 both for a call to
-an undefined dispatcher and for an unknown option key. Run it in an Arch
-container against the config `krypt link` deployed, so the seeded `apps.lua`,
-`input.lua` and `monitors.lua` templates are checked with it.
-
-Unverified: whether `--verify-config` runs in a container with no GPU and no
-Wayland session. Prove that first; if it does not, this step goes to the backlog
-with the reason.
-
-## 2. Check the manifests agree with the tree
+## 1. Check the manifests agree with the tree
 
 A script over `.krypt/*.toml` and `git ls-files`, run in `lint.yml`:
 
@@ -44,7 +32,7 @@ The third check fails today on `.agents/`, `.codex/config.toml`,
 backlog's "Decisions needed" asks about. Either that decision lands first, or
 those four start on the exception list with a pointer to the backlog entry.
 
-## 3. Run the setup wizard non-interactively
+## 2. Run the setup wizard non-interactively
 
 `krypt setup --yes --skip-hooks` fills every prompt with its default and runs
 the writers (`gitconfig`, `hypr_vars`, ...), which no CI job runs today. Run it
