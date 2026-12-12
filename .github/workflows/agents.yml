@@ -45,3 +45,40 @@ jobs:
 
       - name: Install and smoke-test the agent CLIs
         run: ./.github/scripts/test-agents.ps1
+
+      # Temporary, remove once the Windows failure is named: `krypt system
+      # agents` captures every step's output (krypt's RealProcessExec pipes
+      # stdout and stderr and prints neither), so a failure says only that the
+      # command exited 1. This runs the four Windows steps of the `agents`
+      # command in .krypt/commands.toml directly, in order, and does not stop at
+      # the first failure, so the next red run names the culprit. Each script is
+      # copied verbatim, with krypt's `{{`/`}}` escapes resolved to the literal
+      # braces it runs.
+      - name: Diagnose the Windows agent install
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $claude = @'
+          irm https://claude.ai/install.ps1 | iex
+          '@
+          Write-Host '=== claude installer ==='
+          pwsh -NoProfile -Command $claude 2>&1 | ForEach-Object { "$_" }
+          Write-Host "claude exit=$LASTEXITCODE"
+          $codex = @'
+          $env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex
+          '@
+          Write-Host '=== codex installer ==='
+          pwsh -NoProfile -Command $codex 2>&1 | ForEach-Object { "$_" }
+          Write-Host "codex exit=$LASTEXITCODE"
+          $codexShim = @'
+          $ErrorActionPreference = 'Stop'; $shim = Join-Path (scoop prefix scoop) 'supporting\shims\kiennq\shim.exe'; $bin = Join-Path $HOME '.local\bin'; $target = Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin\codex.exe'; if (-not (Test-Path $target)) { throw "codex is not at $($target)" }; $exe = Join-Path $bin 'codex.exe'; if (-not (Test-Path $exe)) { Copy-Item $shim $exe }; Set-Content (Join-Path $bin 'codex.shim') "path = `"$target`""
+          '@
+          Write-Host '=== codex shim ==='
+          pwsh -NoProfile -Command $codexShim 2>&1 | ForEach-Object { "$_" }
+          Write-Host "codex shim exit=$LASTEXITCODE"
+          $opencode = @'
+          $ErrorActionPreference = 'Stop'; $bash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'; if (-not (Test-Path $bash)) { throw "Git's bash is not at $bash" }; & $bash -c 'curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path'; if ($LASTEXITCODE) { exit $LASTEXITCODE }; $target = Join-Path $HOME '.opencode\bin\opencode.exe'; if (-not (Test-Path $target)) { throw "opencode is not at $($target): its installer skips when the opencode on PATH is already the latest; remove that one" }
+          '@
+          Write-Host '=== opencode installer (Git bash) ==='
+          pwsh -NoProfile -Command $opencode 2>&1 | ForEach-Object { "$_" }
+          Write-Host "opencode exit=$LASTEXITCODE"
