@@ -476,17 +476,3 @@ Homebrew/scoop catalogs, with no fix available inside the manifest:
   `slowassdell` `~/.krypt.toml` and `~/.krypt` were deleted on 2026-12-08; on
   the Arch machine `~/docs` was already gone, and the rest of the list is still
   there.
-- **The `tree-sitter` CLI reaches a fresh machine through mason.nvim a moment
-  after the first start, but a headless sync exits before that install
-  completes.** LazyVim enables mason unconditionally, and its treesitter util
-  installs `tree-sitter-cli` through mason asynchronously; a non-interactive
-  `Lazy! sync` (the `setup` workflow's Neovim check) exits first, so
-  nvim-treesitter `main`'s spec `build` reports "Unmet requirements for
-  nvim-treesitter `main`: ❌ tree-sitter (CLI)" and aborts (found 2026-12-12,
-  when that check went red on a runner). On an interactive machine the install
-  finishes seconds later and the message goes away, so this hits only machines
-  driving Neovim non-interactively; the check installs the CLI up front (npm on
-  Linux, Homebrew on macOS; the check skips Windows) to keep from racing the
-  async install. Decision: add `tree-sitter-cli` to mason's `ensure_installed`
-  (or to a `.krypt/deps.toml` group) so the tool is present before the first
-  sync, or leave it to mason.
