@@ -141,6 +141,21 @@
   comparison would duplicate the ordering krypt already implements for its own
   warning, and the exposure is a floor that only shows up in the warning the
   next `krypt update` prints.
+- **The stow-era frozen copies are settled on the Arch machine (2026-12-12).**
+  The `~/.files` clone was retired on 2026-10-21 (krypt's clone is
+  `~/.config/krypt/repo`) and each `~ -> .files` symlink was replaced by the
+  file it pointed to, so those files belong to krypt now:
+  `.config/hjkl/config.toml` is a `[[template]]` seeded at the one path every
+  platform uses (hjkl resolves it through XDG everywhere and persists `:set` and
+  dock changes to it), while `.config/hrdr/config.toml` and `.codex/config.toml`
+  are `[[template]]`s because each holds values a machine changes (hrdr's model
+  and statusbar, codex's `[projects.*]` trust entries). A link would report
+  every such edit as drift. `.config/nushell` was on the old list but is not a
+  config here: `~/.config/nushell` holds only nushell's `history.txt`, so there
+  is nothing to adopt. `.agents/` is untracked rather than managed: it is an
+  install target for agent skills (`find-skills`), and the machine's copy is
+  identical. Repo-meta (`docs`, `.krypt*`, `.gitignore`) stays deliberately
+  unmanaged.
 
 ## Not ported to Windows
 
@@ -460,22 +475,18 @@ Homebrew/scoop catalogs, with no fix available inside the manifest:
   sets `CARGO_HOME`. Its `jobs = 16` is overridden by `CARGO_BUILD_JOBS` from
   the fish and PowerShell configs anyway. Options: retarget it to
   `~/.cargo/config.toml`, or delete it.
-- **Configs the old stow setup deployed but krypt does not are frozen copies.**
-  On the Arch machine the `~/.files` clone was retired on 2026-10-21 (krypt's
-  clone is now `~/.config/krypt/repo`), and each `~ -> .files` symlink was
-  replaced by the file it pointed to. None of these is in `.krypt/links.toml`,
-  so repo changes no longer reach them: `.config/nushell`,
-  `.config/hjkl/config.toml`, `.config/hrdr/config.toml`, `.agents`,
-  `.codex/config.toml`, plus repo-meta (`docs`, `.krypt.toml`, `.krypt`,
-  `.gitignore`). Decision: add the real configs among these to `[[link]]`
-  entries so krypt owns them, or leave them unmanaged deliberately. Repo-meta
-  should stay out of krypt, and its copies in `$HOME` can go, except
-  `~/.gitignore`: the `.gitconfig` names it as `core.excludesfile`, so every
-  repo on the machine ignores what this repo ignores (`*.lock`, `*.log`,
-  `.cache`, ...). It needs its own global excludes file, or the setting dropped.
-  A machine that still has a `~/.files` clone needs the same treatment before
-  the clone goes: `~/.claude`, `~/.claude-work` and `~/.codex` were symlinks
-  into it holding credentials and session state. On the Arch machine and on
-  `slowassdell` `~/.krypt.toml` and `~/.krypt` were deleted on 2026-12-08; on
-  the Arch machine `~/docs` was already gone, and the rest of the list is still
-  there.
+- **A machine that still has a `~/.files` clone needs its frozen copies handled
+  before the clone goes.** Only the Arch machine is done (see `## krypt`). On
+  machines set up the stow way, `~/.claude`, `~/.claude-work` and `~/.codex`
+  were symlinks into the clone holding credentials and session state, so each
+  one is per-machine work. Options: copy the symlink targets out of the
+  `~/.files` clone and keep those files, or re-seed them from the repo — the
+  `[[link]]`s deploy `.claude/settings.json`, the two `CLAUDE.md` copies and
+  `.codex/AGENTS.md`, `.codex/config.toml` is a `[[template]]`, and each CLI
+  logs in again to recreate its credentials. Needs a decision.
+- **`~/.gitignore` is a drifted copy of the repo's `.gitignore`.** The
+  `.gitconfig` names it as `core.excludesfile`, so every repo on the machine
+  ignores what it lists, and nothing deploys it: it still carries the stow-era
+  rules (Vieb, `.claude/statusline-command.sh`) and lacks the ones added since
+  (`/.ssh/`, `.gemini/*`). Options: link the repo's `.gitignore` to it, keep a
+  global excludes file of its own apart from the repo's, or drop the setting.

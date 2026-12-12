@@ -1,6 +1,3 @@
-# Vendored skills (upstream, don't reformat)
-.agents/**
-
 # Vendored / generated
 # Windows Terminal rewrites its settings in its own format on every change made
 # in its settings UI, and `krypt adopt` copies that back as-is.

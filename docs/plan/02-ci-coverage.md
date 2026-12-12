@@ -39,10 +39,13 @@ A script over `.krypt/*.toml` and `git ls-files`, run in `lint.yml`:
   `.local/bin/.root-configs`, which `krypt system root` runs from the clone,
   README ...).
 
-The third check fails today on `.agents/`, `.codex/config.toml`,
-`.config/hjkl/config.toml` and `.config/hrdr/config.toml`, the frozen copies the
-backlog's "Decisions needed" asks about. Either that decision lands first, or
-those four start on the exception list with a pointer to the backlog entry.
+All four that failed the third check are handled now (2026-12-12):
+`.config/hjkl/config.toml` is a `[[template]]` (hjkl persists `:set` and dock
+changes to it), `.config/hrdr/config.toml` and `.codex/config.toml` are
+`[[template]]`s as well (they hold values a machine changes — hrdr its model and
+statusbar, codex its `[projects.*]` trust entries — which a link would report as
+drift), and `.agents/` is untracked. The check can be built as written, with no
+exception list.
 
 ## 3. Run the setup wizard non-interactively
 

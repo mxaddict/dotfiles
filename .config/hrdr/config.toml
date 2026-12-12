@@ -1,2 +1,2 @@
 statusbar = "truncate"
-model = "deepseek://deepseek-v4-flash"
+model = "deepseek://deepseek-flash"

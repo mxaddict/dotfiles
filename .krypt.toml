@@ -55,6 +55,32 @@ dst      = "${XDG_CONFIG}/hypr/monitors.lua"
 prompts  = []
 platform = "linux"
 
+# hrdr holds the model and statusbar this machine runs, so it is templated
+# rather than linked: krypt seeds it and keeps a machine's own values, where a
+# [[link]] would report them as drift.
+[[template]]
+src     = ".config/hrdr/config.toml"
+dst     = "${XDG_CONFIG}/hrdr/config.toml"
+prompts = []
+
+# Codex CLI adds machine-local [projects.*] entries to its config, so it gets
+# the same treatment as hrdr above.
+[[template]]
+src     = ".codex/config.toml"
+dst     = "${HOME}/.codex/config.toml"
+prompts = []
+
+# hjkl persists `:set` and dock changes to its config, so krypt seeds it and
+# leaves the machine's version alone. It resolves the path through XDG on every
+# platform (`$XDG_CONFIG_HOME` when set to an absolute path, else `~/.config` —
+# hjkl-xdg deliberately does not use `~/Library/Application Support` or
+# `%APPDATA%`), so one destination covers Linux, macOS and Windows: do not split
+# it back per OS.
+[[template]]
+src     = ".config/hjkl/config.toml"
+dst     = "${XDG_CONFIG}/hjkl/config.toml"
+prompts = []
+
 # ---------------------------------------------------------------------------
 # [prompts.*] — wizard sections
 # ---------------------------------------------------------------------------
