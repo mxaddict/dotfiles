@@ -252,6 +252,11 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   there, so every local run adds a directory; a runner discards it, so the cost
   is disk only. Removing it in the `finally` needs care, because the failure
   messages quote paths inside it.
+- **`.github/scripts/*.sh` are not shellchecked.** `lint.yml`'s `shellcheck` job
+  globs `.local/bin/*` only, so `test-root.sh`, `test-session.sh` and
+  `test-hyprland.sh` are linted only when someone runs shellcheck by hand; none
+  of them has been measured against the rules that would flag the rest of the
+  tree.
 
 ## Coverage gaps
 
@@ -294,6 +299,11 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `Error encountered while sourcing file` line the check fails on, so a config
   that sources a directory still passes. Nothing in `config.fish` does that
   today.
+- **The `ensure-hypr-workspaces` hooks are not exercised in CI.**
+  `test-hyprland.sh` replicates the hook's `touch`, because the `hypr` job runs
+  `krypt link` and no hook, so a broken or removed hook leaves that job green.
+  Running the hook means running `krypt setup --yes`, which also runs the
+  `kryptic-deps`, `agent-clis` and `root-configs` hooks.
 
 ## Packages
 

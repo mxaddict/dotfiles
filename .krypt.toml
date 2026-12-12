@@ -161,6 +161,16 @@ if             = "!platform:windows"
 run            = ["bash", "-c", "mkdir -p ${HOME}/Desktop ${HOME}/Documents ${HOME}/Downloads ${HOME}/Music ${HOME}/OSs ${HOME}/Pictures/Screenshots ${HOME}/Projects ${HOME}/Public ${HOME}/Templates ${HOME}/Videos ${HOME}/.local/log"]
 ignore_failure = true
 
+# hyprland.lua requires workspaces.lua, which no [[template]] seeds: setup has to
+# create it, or the first `krypt link` of a fresh machine leaves the require()
+# unsatisfied, and update has to recreate it on machines set up before the hook
+# existed.
+[[hook]]
+name = "ensure-hypr-workspaces"
+when = "post-setup"
+if   = "platform:linux"
+run  = ["bash", "-c", "mkdir -p ${XDG_CONFIG}/hypr && touch ${XDG_CONFIG}/hypr/workspaces.lua"]
+
 [[hook]]
 name           = "ensure-hypr-workspaces"
 when           = "post-update"
