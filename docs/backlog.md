@@ -247,6 +247,11 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `psscriptanalyzer` job in `lint.yml`). Warning-level rules are not enforced;
   how many warnings the existing `.ps1` files raise has not been measured, so
   turning them on may need fixes or per-rule suppressions first.
+- **`test-setup.ps1` never deletes its sandbox.** It creates
+  `dotfiles-home-<guid>` under the temp directory, deploys into it and leaves it
+  there, so every local run adds a directory; a runner discards it, so the cost
+  is disk only. Removing it in the `finally` needs care, because the failure
+  messages quote paths inside it.
 
 ## Coverage gaps
 
@@ -284,6 +289,11 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   Claude Code shows there is unverified on Windows; on Linux it is `claude`.
 - **Only the `core` group is installed in CI**; every other group is resolved
   with `krypt deps --check`, not installed.
+- **The fish check misses `source` of a directory.** fish prints
+  `source: Error while reading file '…'`, not the
+  `Error encountered while sourcing file` line the check fails on, so a config
+  that sources a directory still passes. Nothing in `config.fish` does that
+  today.
 
 ## Packages
 
