@@ -304,6 +304,18 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `krypt link` and no hook, so a broken or removed hook leaves that job green.
   Running the hook means running `krypt setup --yes`, which also runs the
   `kryptic-deps`, `agent-clis` and `root-configs` hooks.
+- **The Neovim config is not loaded in CI.** An attempt on 2026-12-12 ran
+  `nvim --headless "+Lazy! sync" +qa` against the sandboxed config in
+  `test-setup.ps1`, and was backed out with `git revert` (see `3f4b4cf` and
+  `685efa2` in the history). What CI showed, in order: LazyVim installs
+  `tree-sitter-cli` through mason _after_ startup, and a non-interactive sync
+  exits first, so nvim-treesitter's spec build reported unmet requirements until
+  the CLI was installed up front; with that fixed, the deliberately broken
+  config did not surface its error on `ubuntu-latest` (that run printed nothing,
+  though the same shape worked here); and `macos-latest` reported a startup
+  `stack traceback: [C]: in function 'error'` that has not been reproduced on
+  Linux. Retrying needs a startup path that does not race mason's async installs
+  and per-OS output that says what failed.
 
 ## Packages
 
