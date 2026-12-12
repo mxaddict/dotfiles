@@ -48,6 +48,27 @@ jobs:
         if: runner.os == 'macOS'
         run: brew install fish
 
+      # test-setup.ps1 loads the deployed Neovim config on Linux and macOS.
+      # LazyVim requires Neovim >= 0.11.2, which the runner's apt package does
+      # not have, so Linux installs upstream's release tarball (x86_64, so an
+      # arm runner would need its own URL) instead of apt; Homebrew's neovim is
+      # current. Both follow upstream stable, and the weekly run catches a
+      # release the config no longer loads on.
+      - name: Install Neovim (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          $url = 'https://github.com/neovim/neovim/releases/latest/download/nvim-linux-x86_64.tar.gz'
+          curl -fsSL --retry 3 --retry-delay 5 -o "$env:RUNNER_TEMP/nvim.tar.gz" $url
+          tar -C $env:RUNNER_TEMP -xzf "$env:RUNNER_TEMP/nvim.tar.gz"
+          Add-Content -Path $env:GITHUB_PATH -Value "$env:RUNNER_TEMP/nvim-linux-x86_64/bin"
+          & "$env:RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --version | Select-Object -First 1
+
+      - name: Install Neovim (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install neovim
+          nvim --version | Select-Object -First 1
+
       - name: Deploy and verify
         run: ./.github/scripts/test-setup.ps1
 

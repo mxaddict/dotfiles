@@ -8,7 +8,7 @@ What we intend to build, in order. Work raised and not planned lives in
    with `tomllib`. **Done** (2026-11-10).
 2. [CI coverage](02-ci-coverage.md): check that the deployed configs load in the
    tools that read them, not only that they parse. **Partially done**
-   (2026-12-12): the fish config is loaded and its functions checked in
-   `setup.yml`'s setup job, and `lint.yml`'s `git-config` job parses the tracked
-   git config. Remaining: the Hyprland and Neovim configs, the manifest
-   cross-check and the non-interactive setup wizard.
+   (2026-12-12): the fish config is loaded and its functions checked, and so is
+   the Neovim config, in `setup.yml`'s setup job, and `lint.yml`'s `git-config`
+   job parses the tracked git config. Remaining: the Hyprland config, the
+   manifest cross-check and the non-interactive setup wizard.

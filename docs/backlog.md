@@ -299,6 +299,15 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   `Error encountered while sourcing file` line the check fails on, so a config
   that sources a directory still passes. Nothing in `config.fish` does that
   today.
+- **The Neovim check loads the deployed config on Linux and macOS only, and sees
+  only the plugins that load at startup.** `test-setup.ps1` skips the Neovim
+  block on Windows, so the `AppData/Local/nvim` copy is deployed but never
+  loaded by an nvim there. And a plugin whose `config` is deferred behind
+  `event`, `keys` or `cmd` never triggers in a headless `Lazy! sync`, so its
+  `config` never runs and a break there stays green. Checked on Neovim 0.13.0
+  (2026-12-12): the self-test's plugin has no trigger and its `config` raises
+  during startup, which is the shape the check catches; the deferred-plugin gap
+  is a review finding, not something a counter-test here exercised.
 - **The `ensure-hypr-workspaces` hooks are not exercised in CI.**
   `test-hyprland.sh` replicates the hook's `touch`, because the `hypr` job runs
   `krypt link` and no hook, so a broken or removed hook leaves that job green.
