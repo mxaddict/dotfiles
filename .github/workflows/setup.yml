@@ -57,9 +57,11 @@ jobs:
   root:
     name: root (arch)
     runs-on: ubuntu-latest
-    # ufw loads its rules into the kernel when enabled, which needs NET_ADMIN.
+    # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous 429
+    # rate limits; ufw loads its rules into the kernel when enabled, which
+    # needs NET_ADMIN.
     container:
-      image: archlinux:latest
+      image: mirror.gcr.io/library/archlinux:latest
       options: --cap-add=NET_ADMIN
     defaults:
       run:
@@ -86,7 +88,9 @@ jobs:
   hypr:
     name: hyprland config (arch)
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous 429
+    # rate limits.
+    container: mirror.gcr.io/library/archlinux:latest
     defaults:
       run:
         shell: bash

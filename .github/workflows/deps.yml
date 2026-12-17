@@ -20,26 +20,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous
+        # 429 rate limits on shared runners.
         include:
           - name: arch
             os: ubuntu-latest
-            container: archlinux:latest
+            container: mirror.gcr.io/library/archlinux:latest
             prepare: pacman -Syu --noconfirm --needed base-devel git
           - name: debian
             os: ubuntu-latest
-            container: debian:stable
+            container: mirror.gcr.io/library/debian:stable
             prepare:
               apt-get update && apt-get install -y --no-install-recommends
               build-essential ca-certificates curl git
           - name: ubuntu
             os: ubuntu-latest
-            container: ubuntu:latest
+            container: mirror.gcr.io/library/ubuntu:latest
             prepare:
               apt-get update && apt-get install -y --no-install-recommends
               build-essential ca-certificates curl git
           - name: fedora
             os: ubuntu-latest
-            container: fedora:latest
+            container: mirror.gcr.io/library/fedora:latest
             prepare: dnf install -y gcc git
           - name: macos
             os: macos-latest
