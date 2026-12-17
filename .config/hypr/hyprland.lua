@@ -133,7 +133,7 @@ local workspace_rules = {
     { "discord", "org.telegram.desktop", "teams-for-linux" },
   },
   { "3 silent", { "org.mozilla.Thunderbird" } },
-  { "7 silent", { "Exodus", "Navcoin-Qt" } },
+  { "7 silent", { "Exodus", "Navcoin-Qt", "^steam_app_.*$", "^gamescope$" } },
   { "8 silent", { "lutris", "steam" } },
   { "9 silent", { "obs", "Spotify" } },
 }
@@ -143,6 +143,9 @@ for _, entry in ipairs(workspace_rules) do
     hl.window_rule({ match = { class = cls }, workspace = ws })
   end
 end
+
+-- Catch native Wayland games advertising wp-content-type-v1 that don't use steam_app_*
+hl.window_rule({ match = { content = "game" }, workspace = "7 silent" })
 
 -- See https://wiki.hypr.land/Configuring/Basics/Binds/ for more
 -- Give every bind a description: `krypt menu keys` (SUPER + /) lists them from
