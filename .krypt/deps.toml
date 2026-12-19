@@ -45,7 +45,7 @@ scoop = [
     "tealdeer", "uutils-coreutils", "zoxide",
 ]
 
-# The claude, codex and opencode CLIs are not packages here: `krypt system
+# The claude, codex, opencode and agy CLIs are not packages here: `krypt system
 # agents` installs them with their own scripts, so they update themselves.
 [[deps]]
 group = "dev"
@@ -162,8 +162,7 @@ scoop = ["duf", "extras/firefox", "extras/thunderbird"]
 # kryptic-sh Homebrew tap and Windows the kryptic-sh scoop bucket. Other systems
 # build the ones published on crates.io with cargo, which needs a default Rust
 # toolchain (the dev group's rustup). pikr, buffr, inbx, hodl and krypt publish
-# no crate or distro repository, and gemini-cli is an npm package; see
-# docs/backlog.md.
+# no crate or distro repository; see docs/backlog.md.
 [[deps]]
 group = "kryptic"
 # lyr and pikr render with Vulkan. Their packages bring the loader but no
@@ -172,7 +171,7 @@ group = "kryptic"
 # CPU fallback for machines without one. NVIDIA's proprietary driver brings its
 # own (nvidia-utils).
 pacman = [
-    "buffr-bin", "gatr-bin", "gemini-cli", "gpur-bin", "hjkl-bin", "hodl-bin",
+    "buffr-bin", "gatr-bin", "gpur-bin", "hjkl-bin", "hodl-bin",
     "hrdr-bin", "hudr-bin", "inbx-bin", "krypt-bin", "lyr-bin", "pikr-bin",
     "sqeel-bin", "tmxr-bin", "vulkan-intel", "vulkan-nouveau", "vulkan-radeon",
     "vulkan-swrast",
@@ -186,7 +185,7 @@ dnf = [
     "cargo:lyr-bin", "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
 ]
 brew = [
-    "gemini-cli", "kryptic-sh/tap/buffr", "kryptic-sh/tap/gatr",
+    "kryptic-sh/tap/buffr", "kryptic-sh/tap/gatr",
     "kryptic-sh/tap/gpur", "kryptic-sh/tap/hjkl", "kryptic-sh/tap/hodl",
     "kryptic-sh/tap/hrdr", "kryptic-sh/tap/hudr", "kryptic-sh/tap/inbx",
     "kryptic-sh/tap/krypt", "kryptic-sh/tap/lyr", "kryptic-sh/tap/pikr",

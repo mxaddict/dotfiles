@@ -5,8 +5,9 @@
 - **CI covers the install, not the hooks or the self-updates.** The `agents`
   workflow (`.github/scripts/test-agents.ps1`) runs `krypt system agents` twice
   on Ubuntu, macOS and Windows runners and checks each CLI's path and
-  `--version`, codex's sandbox through the Windows shim, and that the fish
-  config or PowerShell profile resolves each first on `PATH`. Not covered: the
+  `--version`, codex's sandbox through the Windows shim, that the fish config or
+  PowerShell profile resolves each first on `PATH`, and that the installs leave
+  the deployed fish config or PowerShell profile unchanged. Not covered: the
   `agent-clis` hooks inside a real `krypt setup` or `krypt update`, and each CLI
   updating itself afterwards.
 - **opencode's README and its served installer disagree.** The README says the
@@ -359,24 +360,16 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
 
 ## Packages
 
-- **`deps (macos)` fails on `gemini-cli` since 2026-12-19.** Homebrew disabled
-  its `gemini-cli` formula (`disabled: true`, reason `unsupported`, last version
-  0.74.0, per `formulae.brew.sh/api/formula/gemini-cli.json`), so
-  `krypt deps --check` reports it missing; the run for `fb4d238` on 2026-12-17
-  passed. Needs a decision: install it on macOS from npm (`@google/gemini-cli`,
-  as on apt and dnf) or drop it there.
-
 Gaps `krypt deps --check` confirmed against the distro repositories and
 Homebrew/scoop catalogs, with no fix available inside the manifest:
 
-- **Not packaged for apt or dnf, and not a crate**: `gemini-cli` (npm), `doctl`
-  on apt, `lazygit` on dnf, and the kryptic-sh tools without a crates.io release
-  (`pikr`, `buffr`, `inbx`, `hodl`, `krypt`). On Windows the kryptic-sh scoop
-  bucket has pikr, buffr, hrdr, krypt, lyr and tmxr; `inbx`, `hodl` and
-  `gemini-cli` are missing there. pikr and buffr publish `.deb`/`.rpm` release
-  assets, which neither `krypt deps` nor apt/dnf can install by name. Options: a
-  kryptic-sh apt/rpm repository, an npm source in krypt, or leaving them to the
-  Arch/Homebrew lists.
+- **Not packaged for apt or dnf, and not a crate**: `doctl` on apt, `lazygit` on
+  dnf, and the kryptic-sh tools without a crates.io release (`pikr`, `buffr`,
+  `inbx`, `hodl`, `krypt`). On Windows the kryptic-sh scoop bucket has pikr,
+  buffr, hrdr, krypt, lyr and tmxr; `inbx` and `hodl` are missing there. pikr
+  and buffr publish `.deb`/`.rpm` release assets, which neither `krypt deps` nor
+  apt/dnf can install by name. Options: a kryptic-sh apt/rpm repository, or
+  leaving them to the Arch/Homebrew lists.
 - **Tailscale is installed on Arch and macOS only** (2026-11-27). Debian and
   Fedora ship no `tailscale` package; it comes from Tailscale's own apt/rpm
   repository, which krypt cannot add. scoop's `extras/tailscale` has a

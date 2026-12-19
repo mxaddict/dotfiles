@@ -356,10 +356,10 @@ if ($drift) {{ throw "sshd is still not set up: $($drift -join '; ')" }}
 '''] },
 ]
 
-# The claude, codex and opencode CLIs, each from its own install script so it
-# can update itself in userspace. A CLI already installed is left to its own
-# updater. Run by the agent-clis hooks in .krypt.toml on `krypt setup` and
-# `krypt update`.
+# The claude, codex, opencode and agy (Antigravity) CLIs, each from its own
+# install script so it can update itself in userspace. A CLI already installed
+# is left to its own updater. Run by the agent-clis hooks in .krypt.toml on
+# `krypt setup` and `krypt update`.
 #
 # claude and codex land in ~/.local/bin (codex as a symlink into its release,
 # editing a shell profile only when that dir is not on PATH). opencode's
@@ -368,15 +368,30 @@ if ($drift) {{ throw "sshd is still not set up: $($drift -join '; ')" }}
 # configs put that dir on PATH; --no-modify-path keeps the installer out of the
 # krypt-managed fish config. It also skips when the opencode found on PATH is
 # already the latest, which the check after it catches.
+#
+# agy lands in ~/.local/bin as well. Its install.sh ends with `agy install`,
+# which appends a PATH line to every shell profile it finds under $HOME, the
+# krypt-managed fish config among them, and the script takes no flag to stop
+# it. So it runs with HOME set to a throwaway dir (it stages its download there
+# too) and --dir naming the real ~/.local/bin: only the throwaway profiles are
+# edited, and the dir goes when the step ends.
 [[command]]
 group       = "system"
 name        = "agents"
-description = "Install the claude, codex and opencode CLIs"
+description = "Install the claude, codex, opencode and agy CLIs"
 platform    = ["linux", "macos"]
 steps = [
     { if = "!file_exists:${LOCAL_BIN}/claude", run = ["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"] },
     { if = "!file_exists:${LOCAL_BIN}/codex", run = ["bash", "-c", "curl -fsSL https://chatgpt.com/codex/install.sh | PATH=\"$HOME/.local/bin:$PATH\" CODEX_NON_INTERACTIVE=1 sh"] },
     { if = "!file_exists:${HOME}/.opencode/bin/opencode", run = ["bash", "-c", "curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path; test -x \"$HOME/.opencode/bin/opencode\" || {{ echo \"opencode is not in ~/.opencode/bin: its installer skips when $(command -v opencode) is already the latest; remove that one\" >&2; exit 1; }}"] },
+    { if = "!file_exists:${LOCAL_BIN}/agy", run = ["bash", "-c", '''
+set -eu
+mkdir -p "$HOME/.cache"
+home=$(mktemp -d "$HOME/.cache/agy-install.XXXXXX")
+trap 'rm -rf "$home"' EXIT
+curl -fsSL https://antigravity.google/cli/install.sh | HOME="$home" bash -s -- --dir "$1"
+test -x "$1/agy" || {{ echo "agy is not in $1" >&2; exit 1; }}
+''', "agy-install", "${LOCAL_BIN}"] },
 ]
 
 # Windows: claude installs ~/.local/bin/claude.exe itself. codex's installer
@@ -384,7 +399,13 @@ steps = [
 # dir, and ~/.local/bin gets a scoop shim for it rather than a symlink: a shim
 # starts the real exe at its real path, which codex needs to find the
 # codex-resources and codex-path dirs beside its release (checked on Windows 11
-# with codex 0.158.0). opencode goes to ~/.opencode/bin as above.
+# with codex 0.158.0). agy stays in the dir its installer picks,
+# %LOCALAPPDATA%\agy\bin, and gets a shim the same way. Its install.ps1 forwards
+# --skip-path and --skip-aliases to `agy install`, which keeps it out of the
+# krypt-managed PowerShell profile; arguments cannot reach a script piped into
+# iex, so it runs as a scriptblock. That is dot-sourced: under `&` the script's
+# own cleanup misses its staged download and leaves it in %LOCALAPPDATA%.
+# opencode goes to ~/.opencode/bin as above.
 #
 # opencode's installer is a bash script; `bash` on PATH is the WSL launcher, so
 # it runs under Git's bash. opencode's self-update runs bare `bash` too, and so
@@ -393,12 +414,25 @@ steps = [
 [[command]]
 group       = "system"
 name        = "agents"
-description = "Install the claude, codex and opencode CLIs"
+description = "Install the claude, codex, opencode and agy CLIs"
 platform    = "windows"
 steps = [
     { if = "!file_exists:${LOCAL_BIN}/claude.exe", run = ["pwsh", "-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"] },
     { if = "!file_exists:${WIN_LOCALAPPDATA}/Programs/OpenAI/Codex/bin/codex.exe", run = ["pwsh", "-NoProfile", "-Command", "$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex"] },
-    { run = ["pwsh", "-NoProfile", "-Command", '''$ErrorActionPreference = 'Stop'; $shim = Join-Path (scoop prefix scoop) 'supporting\shims\kiennq\shim.exe'; $bin = Join-Path $HOME '.local\bin'; $target = Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin\codex.exe'; if (-not (Test-Path $target)) {{ throw "codex is not at $($target)" }}; $exe = Join-Path $bin 'codex.exe'; if (-not (Test-Path $exe)) {{ Copy-Item $shim $exe }}; Set-Content (Join-Path $bin 'codex.shim') "path = `"$target`""'''] },
+    { if = "!file_exists:${WIN_LOCALAPPDATA}/agy/bin/agy.exe", run = ["pwsh", "-NoProfile", "-Command", ". ([scriptblock]::Create((irm https://antigravity.google/cli/install.ps1))) --skip-path --skip-aliases"] },
+    { run = ["pwsh", "-NoProfile", "-Command", '''
+$ErrorActionPreference = 'Stop'
+$shim = Join-Path (scoop prefix scoop) 'supporting\shims\kiennq\shim.exe'
+$bin = Join-Path $HOME '.local\bin'
+$targets = [ordered]@{{ codex = 'Programs\OpenAI\Codex\bin\codex.exe'; agy = 'agy\bin\agy.exe' }}
+foreach ($name in $targets.Keys) {{
+    $target = Join-Path $env:LOCALAPPDATA $targets[$name]
+    if (-not (Test-Path $target)) {{ throw "$name is not at $($target)" }}
+    $exe = Join-Path $bin "$name.exe"
+    if (-not (Test-Path $exe)) {{ Copy-Item $shim $exe }}
+    Set-Content (Join-Path $bin "$name.shim") "path = `"$target`""
+}}
+'''] },
     { run = ["pwsh", "-NoProfile", "-Command", '''$ErrorActionPreference = 'Stop'; $bash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'; if (-not (Test-Path $bash)) {{ throw "Git's bash is not at $bash" }}; $unzip = Get-Command unzip -ErrorAction Ignore; if (-not $unzip) {{ throw "opencode's installer needs unzip, and this machine has none on PATH (Git for Windows used to ship it; install one, e.g. scoop install unzip)" }}; & $bash -c 'curl -fsSL https://opencode.ai/install | bash -s -- --no-modify-path'; if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; $target = Join-Path $HOME '.opencode\bin\opencode.exe'; if (-not (Test-Path $target)) {{ throw "opencode is not at $($target): its installer skips when the opencode on PATH is already the latest; remove that one" }}'''] },
 ]
 

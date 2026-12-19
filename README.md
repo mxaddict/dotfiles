@@ -132,10 +132,12 @@ Hooks declared in `.krypt.toml` (`[[hook]] when = "post-update"`) cover:
 - the kryptic-sh tools (`krypt deps --group kryptic`: hjkl, hrdr, gpur, ...),
   also a `post-setup` hook; every other deps group is installed only by running
   `krypt deps`
-- the claude, codex and opencode CLIs (`krypt system agents`), also a
+- the claude, codex, opencode and agy CLIs (`krypt system agents`), also a
   `post-setup` hook: each is installed by its own script and then updates
-  itself, claude and codex in `~/.local/bin` and opencode in `~/.opencode/bin`,
-  which the fish and PowerShell configs put on `PATH`
+  itself, claude, codex and agy in `~/.local/bin` (on Windows codex and agy stay
+  in their installers' dirs under `%LOCALAPPDATA%`, with a shim in
+  `~/.local/bin`) and opencode in `~/.opencode/bin`, which the fish and
+  PowerShell configs put on `PATH`
 
 ### Forking
 

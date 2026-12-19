@@ -1,8 +1,10 @@
-# Installs the claude, codex and opencode CLIs with `krypt system agents` into
-# the real home and smoke-tests each: it sits where the command puts it, runs,
-# and is what the shell config on this OS resolves first on PATH. Runs on Linux,
-# macOS and Windows under PowerShell 7; `krypt` must be on PATH, and fish on
-# Linux and macOS.
+# Installs the claude, codex, opencode and agy CLIs with `krypt system agents`
+# into the real home and smoke-tests each: it sits where the command puts it,
+# runs, and is what the shell config on this OS resolves first on PATH. Also
+# checks that the installs leave the shell profile krypt deploys unchanged (the
+# fish config, or the PowerShell profile on Windows), deploying the repo's copy
+# first where there is none. Runs on Linux, macOS and Windows under PowerShell
+# 7; `krypt` must be on PATH, and fish on Linux and macOS.
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -13,11 +15,23 @@ $expected = [ordered]@{
     claude   = Join-Path $HOME ".local/bin/claude$exe"
     codex    = Join-Path $HOME ".local/bin/codex$exe"
     opencode = Join-Path $HOME ".opencode/bin/opencode$exe"
+    agy      = Join-Path $HOME ".local/bin/agy$exe"
 }
 
 # Steps a run skips once every CLI is installed: all of them on Linux and
-# macOS; on Windows the codex shim and opencode's installer run every time.
-$skippedWhenInstalled = @{ windows = 2; macos = 3; linux = 3 }[$os]
+# macOS; on Windows the shims and opencode's installer run every time.
+$skippedWhenInstalled = @{ windows = 3; macos = 4; linux = 4 }[$os]
+
+# The profile as this OS's shell finds it, which is where krypt deploys it. An
+# installer that edits profiles may append only to ones that exist, so a
+# machine without one (a fresh runner) gets the repo's copy first.
+if ($os -eq 'windows') {
+    $profileSource = Join-Path $repo 'Documents/PowerShell/Microsoft.PowerShell_profile.ps1'
+    $profilePath = $PROFILE.CurrentUserCurrentHost
+} else {
+    $profileSource = Join-Path $repo '.config/fish/config.fish'
+    $profilePath = Join-Path ($env:XDG_CONFIG_HOME ?? (Join-Path $HOME '.config')) 'fish/config.fish'
+}
 
 function Invoke-Agents {
     $report = & krypt system agents 2>&1 | ForEach-Object { "$_" }
@@ -30,6 +44,12 @@ $failures = [Collections.Generic.List[string]]::new()
 
 Push-Location $repo
 try {
+    if (-not (Test-Path -LiteralPath $profilePath)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profilePath) | Out-Null
+        Copy-Item -LiteralPath $profileSource -Destination $profilePath
+    }
+    $profileHash = (Get-FileHash -LiteralPath $profilePath).Hash
+
     Invoke-Agents | Out-Null
 
     # A second run must leave every installed CLI to its own updater.
@@ -38,6 +58,10 @@ try {
     $count = if ($skipped) { [int]$skipped.Matches[0].Groups[1].Value } else { -1 }
     if ($count -ne $skippedWhenInstalled) {
         $failures.Add("second run skipped $count step(s), expected $skippedWhenInstalled")
+    }
+
+    if ((Get-FileHash -LiteralPath $profilePath).Hash -ne $profileHash) {
+        $failures.Add("the installs modified $profilePath")
     }
 
     foreach ($name in $expected.Keys) {
@@ -68,7 +92,10 @@ try {
     # prints one line, empty when the name is not found, to keep the order.
     $sep = [IO.Path]::PathSeparator
     $cliDirs = @($expected.Values | ForEach-Object { Split-Path -Parent $_ })
-    if ($os -eq 'windows') { $cliDirs += Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin' }
+    if ($os -eq 'windows') {
+        $cliDirs += Join-Path $env:LOCALAPPDATA 'Programs\OpenAI\Codex\bin'
+        $cliDirs += Join-Path $env:LOCALAPPDATA 'agy\bin'
+    }
     $cliDirs = $cliDirs | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\', '/') }
     $env:PATH = ($env:PATH -split $sep | Where-Object {
             $_ -and [IO.Path]::GetFullPath($_).TrimEnd('\', '/') -notin $cliDirs
@@ -106,4 +133,4 @@ if ($failures.Count) {
     $failures | ForEach-Object { Write-Host "::error::$_" }
     throw "$($failures.Count) agent CLI check(s) failed on $os"
 }
-Write-Host "claude, codex and opencode verified on $os"
+Write-Host "claude, codex, opencode and agy verified on $os"

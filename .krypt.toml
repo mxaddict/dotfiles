@@ -290,7 +290,7 @@ if             = "command_exists:hudr"
 run            = ["hudr", "codex", "sync"]
 ignore_failure = true
 
-# The claude, codex and opencode CLIs (`krypt system agents` in
+# The claude, codex, opencode and agy CLIs (`krypt system agents` in
 # .krypt/commands.toml), installed by their own scripts so they update
 # themselves. A failed install does not stop an update.
 [[hook]]

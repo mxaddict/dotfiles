@@ -1,7 +1,7 @@
 name: agents
 
-# Installs the claude, codex and opencode CLIs with `krypt system agents` and
-# smoke-tests each. Their install scripts change upstream independent of any
+# Installs the claude, codex, opencode and agy CLIs with `krypt system agents`
+# and smoke-tests each. Their install scripts change upstream independent of any
 # change here, so this runs weekly as well as on changes.
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
 
       - uses: ./.github/actions/krypt
 
-      # The codex shim in ~/.local/bin is a copy of scoop's shim.exe.
+      # The codex and agy shims in ~/.local/bin are copies of scoop's shim.exe.
       - uses: ./.github/actions/scoop
         if: runner.os == 'Windows'
 
