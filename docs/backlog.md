@@ -209,6 +209,27 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   machines set up before keep the line. Nothing reads it any more; delete it by
   hand if wanted.
 
+## hrdr hub (`crusty.page`)
+
+- **The hub is hand-configured on `crusty.page`, not tracked anywhere.** Set up
+  on 2026-12-20: hrdr 0.32.0 from the release `.deb`; the systemd unit
+  `hrdr-hub.service`, run as the `hrdr` system user with state in
+  `/var/lib/hrdr`; the bearer token in `/etc/hrdr/hub-token` (mode `0600`). The
+  node listener is bound to crusty's tailnet address only. crusty was joined to
+  its own headscale as `crusty` with `--accept-dns=false`, and ufw allows the
+  node port only on `tailscale0`. The web UI is public at
+  `https://hrdr.crusty.page` through a Caddy `reverse_proxy` site; the
+  pre-change Caddyfile is at `/etc/caddy/Caddyfile.bak-2026-12-20`.
+- **Only `mxaddict-pc` is a node so far.** Its `~/.config/hrdr/config.toml` (not
+  deployed by krypt) has the `[hub]` block with `auto_connect = true`. Adding
+  `slowassdell` or `mxaddict-x13` means hrdr 0.32.0 there, its
+  `hrdr hub --print-node` fingerprint added as another `--allow-node` in the
+  unit, and the same `[hub]` block (the hub prints it on start).
+- **The token was shown in a chat on 2026-12-20 and is owed a rotation:**
+  rewrite `/etc/hrdr/hub-token` with a new random value (owner `hrdr`, mode
+  `0600`) and restart `hrdr-hub`. The hub's session list is memory-only, so a
+  restart empties it until nodes reconnect.
+
 ## gatr (`kryptic-sh/gatr`)
 
 - **One lock per home, not per machine:** WSL, VMs, containers and other users
