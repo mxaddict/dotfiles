@@ -359,6 +359,13 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
 
 ## Packages
 
+- **`deps (macos)` fails on `gemini-cli` since 2026-12-19.** Homebrew disabled
+  its `gemini-cli` formula (`disabled: true`, reason `unsupported`, last version
+  0.74.0, per `formulae.brew.sh/api/formula/gemini-cli.json`), so
+  `krypt deps --check` reports it missing; the run for `fb4d238` on 2026-12-17
+  passed. Needs a decision: install it on macOS from npm (`@google/gemini-cli`,
+  as on apt and dnf) or drop it there.
+
 Gaps `krypt deps --check` confirmed against the distro repositories and
 Homebrew/scoop catalogs, with no fix available inside the manifest:
 
