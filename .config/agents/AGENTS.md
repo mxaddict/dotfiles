@@ -139,17 +139,17 @@ landing on the default branch:
    verification, then push it. Never push it before the verification is done,
    and never abandon it.
 3. **A slice still in progress is parked, not finished and not discarded:**
-   commit it to a temporary branch, push that branch, and add a
-   `docs/backlog.md` entry naming the branch, the state the work is in and what
-   is left, so it can be picked up later. This is an exception to a repo's "keep
-   all work on the default branch" rule, and an exception to not pushing
-   unfinished work (Coder and reviewer, below): the branch is a parking place,
-   not a delivery, and never lands on the default branch or counts as done.
-   **The backlog entry goes where the backlog normally lives, not on the parked
-   branch:** in a repo that works on its default branch, commit and push the
-   entry there, so the next session sees it without knowing the branch exists.
-   Where `docs/backlog.md` is not tracked (most likely gitignored), write the
-   entry into the local copy.
+   commit it to a temporary branch, push that branch, and add a `docs/backlog/`
+   item naming the branch, the state the work is in and what is left, so it can
+   be picked up later. This is an exception to a repo's "keep all work on the
+   default branch" rule, and an exception to not pushing unfinished work (Coder
+   and reviewer, below): the branch is a parking place, not a delivery, and
+   never lands on the default branch or counts as done. **The item, file and
+   line in the list, goes where the backlog normally lives, not on the parked
+   branch:** in a repo that works on its default branch, commit and push it
+   there, so the next session sees it without knowing the branch exists. Where
+   `docs/backlog/` is not tracked (most likely gitignored), write the item into
+   the local copy.
 4. **Do not wait on CI for what was just pushed.** A wrap-up means the user is
    leaving: say which runs are still owed a verdict, note them in the backlog,
    and go straight on.
@@ -361,6 +361,8 @@ Defaults:
   when the caller is in the same workspace. A minor bump also means updating any
   internal dependency pins that name the old version, which a patch bump never
   surfaces.
+- Every release prunes the backlog (Backlog, below), in a slice of its own
+  outside the cut's commits.
 - Every cut updates dependencies (step 1), so they never fall far behind between
   releases. The condition is a green CI run on the default branch for the bump
   commit before the tag is pushed — the tag deploys code that no other run has
@@ -466,9 +468,9 @@ decide about.
 
 **Don't create files the task didn't ask for.** Prefer editing what exists;
 never add a README, a docs page or a summary/notes file on your own — a new file
-is a decision the user didn't make. The two exceptions are project bookkeeping
-rather than content, and both have their own sections above: a `CHANGELOG.md`,
-and `docs/backlog.md`.
+is a decision the user didn't make. The exceptions are project bookkeeping
+rather than content: a `CHANGELOG.md`, and the files under `docs/` that Backlog,
+Topic docs and Planning call for.
 
 **Finish what you write.** No stubbed bodies, `TODO`s or
 `unimplemented!`/`panic!` placeholders left behind, and never swallow an error
@@ -857,68 +859,108 @@ done until it has one — same standing as the formatter and the test suite.
 
 ## Backlog
 
-Every repo we work on keeps **one** backlog at `docs/backlog.md`. **Anything
+Every repo we work on keeps **one** backlog, in `docs/backlog/`. **Anything
 raised in a session and not finished goes in it before the session ends** —
 otherwise the only record is a chat log nobody will open again, and the next
-session re-derives it from nothing.
+session re-derives it from nothing. Create it if it is not there. It is for us,
+not for users: a changelog says what shipped, the backlog says what did not.
 
-**Create it if it is not there.** It is for us, not for users: a changelog says
-what shipped, the backlog says what did not and why.
+**It holds open work only.** What belongs in it:
 
-What belongs in it:
-
-- Work deferred or scoped out, and what it would take to finish.
-- Findings not fixed — say which, and why: needs a decision, blocked on
-  something, deliberately out of scope for the task.
+- Work deferred or scoped out, a parked branch, and findings not fixed, with
+  why, what blocks them, and what it would take to finish.
+- Checks nobody has made yet and somebody should. Say plainly what was NOT
+  reviewed, tested or verified.
 - Decisions that need the user's call, with the options and the actual
   trade-off, so the question can be answered without re-doing the research.
-- Things **considered and declined**, with the reason. Without these the same
-  idea gets re-proposed and re-argued every few months.
-- Behaviour that surprised us but is not a bug, so the next surprise is cheap.
-- Coverage gaps: what was NOT reviewed, tested or verified, stated plainly as a
-  gap. "Not reviewed" is the honest line and more useful than a reason.
 
-How to write an entry:
+**`docs/backlog/README.md` is the list:** one line per open item, its title
+linked to its file, and nothing else, since a status or a reason there drifts
+from the file. Decisions waiting on the user and the work queue (what to pick up
+next) come first; the rest is grouped by area and sorted by file name.
 
+**Each item is a file of its own**, `docs/backlog/<kebab-name>.md`. The name is
+its id; it has no number, since its place in the list changes and two sessions
+would take the same one. How to write it:
+
+- A title, a date, and enough context to act on months later without the
+  conversation that produced it. If it only makes sense to someone who was
+  there, it is not written yet.
+- What is open, what it would take, and the evidence in a line or two: what was
+  actually verified versus what is a guess.
 - **Symbol and file names, not line numbers** — line numbers rot within weeks,
   names survive a refactor.
-- Enough context to act on months later without the conversation that produced
-  it. If it only makes sense to someone who was there, it is not written yet.
-- State the evidence: what was actually verified versus what is a guess.
+- Past about 40 lines, part of it belongs in a topic doc or a plan.
 
-Keeping it honest:
+**When an item is closed, delete its file and its line in the list**, in the
+commit that closes it. Never mark it done: `git log` is the history. A partly
+done item is cut down to what is left. First move what is worth keeping to its
+topic doc, and search code, tests and docs for the item's name and fix what
+cites it.
 
-- **When an entry ships, DELETE it** — do not annotate it as done. `git log` is
-  the history; a backlog full of closed items is one nobody reads.
-- Same for whole design docs once the work lands: delete them, and keep only
-  what still binds future work.
-- Re-verify an entry before carrying it forward. Claims about a tree go stale,
+Keeping it lean:
+
+- Re-verify an item before carrying it forward. Claims about a tree go stale,
   and a stale backlog is worse than a short one.
+- Prune it at each release, and when its list no longer fits on a page or two,
+  as a slice of its own: check each item against the tree, then delete it, move
+  it or trim it. At a release it lands before the cut's first commit or after
+  the tag is pushed. Moves come first, in a commit of their own, and a reviewer
+  checks that nothing open was lost.
 
-Run `prettier --write docs/backlog.md`, per the markdown rule above.
+A repo still on `docs/backlog.md` or `docs/plan/00-index.md` is converted in a
+change of its own: each open item gets a file, facts worth keeping move to topic
+docs, the rest is deleted, and `00-index.md` becomes `README.md`. Until then,
+new items go in the old file.
+
+## Topic docs
+
+**Everything else worth keeping lives in the doc that owns its topic**,
+`docs/<kebab-topic>.md`, created where none does: measurements, diagnosis, known
+limits, behaviour that surprised us but is not a bug, decisions made, and ideas
+**considered and declined**, with the reason, so that they are not proposed
+again every few months. A declined idea without a topic goes to
+`docs/declined.md`.
+
+- **One home per fact.** Other places link to it and do not repeat it.
+- A topic doc keeps what still binds or explains the code today. A superseded
+  figure is deleted, not kept beside the new one.
+- **The repo's AGENTS.md links the topic docs an agent needs**, from the rule
+  each explains, or in a line that says when to read it (`docs/<topic>.md`:
+  before changing …), so that it is read when it matters. A change that adds,
+  moves or renames such a doc updates the link, and `docs/README.md` where there
+  is one.
+- **The list of a docs directory is always its `README.md`**:
+  `docs/backlog/README.md`, `docs/plan/README.md`, and, where there is one,
+  `docs/README.md` as the main one, which links the backlog, the plans and each
+  topic doc.
 
 ## Planning
 
-Every project keeps its plans under `docs/plan/`, next to `docs/backlog.md`. The
+Every project keeps its plans under `docs/plan/`, next to `docs/backlog/`. The
 two split the work: **the plan says what we intend to build and in what order;
 the backlog says what was raised and not done.**
 
-- **`docs/plan/00-index.md` is the list of plans:** one line per phase, linking
-  to its file, with its status.
+- **`docs/plan/README.md` is the list of plans:** one line per phase, linking to
+  its file, with its status.
 - **Each phase gets its own file**, `docs/plan/NN-name-of-phase.md`, numbered in
   build order (`01-…`, `02-…`) with a kebab-case name.
 
-**A new project starts with both.** `docs/backlog.md`, `docs/plan/00-index.md`
-and the first phase files are part of the initial scaffold, not something added
-once the work gets messy.
+**A new project starts with both.** `docs/backlog/README.md`,
+`docs/plan/README.md` and the first phase files are part of the initial
+scaffold, not something added once the work gets messy.
 
-**When a phase ships, close it out:** move whatever it left undone to the
-backlog, delete the phase file, and mark its index line done without the link.
-Same hygiene as the backlog — a plan directory full of finished phases is one
-nobody reads, and `git log` keeps the history.
+**When a phase is completed, close it out:** move what it established to its
+topic doc, delete the phase file, and mark its line in the list done, without
+the link. **Retire a phase the same way when only a few of its items are still
+open:** they move to the backlog first. A plan directory full of finished phases
+is one nobody reads, and `git log` keeps the history.
 
-Run `prettier --write` on every file under `docs/plan/`, per the markdown rule
-above.
+**Only the backlog and open plans cite a plan's slice ids.** Code, tests, names
+and lasting docs outlive the plan.
+
+Run `prettier --write` on every file you touch under `docs/`, per the markdown
+rule above.
 
 ## Agents
 
@@ -1016,18 +1058,18 @@ done.
 - **The coder is a write sub-agent; the main session never writes the change
   itself**, except where no write sub-agent can be started (the last bullet).
   Everything that lands in the slice's commit is the coder's: the code, its
-  tests, its changelog entry, and the backlog and plan edits for what the slice
-  itself ships or closes (Backlog and Planning, above), a closed phase's
-  leftovers moved to the backlog among them. **The reviewer** is a read-only
-  sub-agent, within the caps in Agents. Give it the brief and the diff, not your
-  verdict on them, and name the failure modes that matter.
+  tests, its changelog entry, and the backlog, topic doc and plan edits for what
+  the slice itself ships or closes (Backlog, Topic docs and Planning, above), a
+  closed phase's leftovers moved to the backlog among them. **The reviewer** is
+  a read-only sub-agent, within the caps in Agents. Give it the brief and the
+  diff, not your verdict on them, and name the failure modes that matter.
 - **The main session orchestrates.** It briefs both agents, passes findings
   between them (confirmed on the tree first, below), re-runs the verification
   itself, runs the full gate, commits, pushes and watches CI. It also records
   what the slice does not do (a deferred finding, a decision for the user, a
-  wrap-up's parked branch) as backlog entries, in a commit of their own where
-  the backlog is tracked. A fix it spots itself goes to the coder like any
-  review finding, however small.
+  wrap-up's parked branch) as backlog items, in a commit of their own where the
+  backlog is tracked. A fix it spots itself goes to the coder like any review
+  finding, however small.
 - **Each slice gets a fresh coder and a fresh reviewer.** Start a new pair for
   every slice, brief each from the plan, the backlog and the tree, and keep that
   pair across the slice's review rounds only: the reviewer checks its own
@@ -1048,8 +1090,8 @@ done.
 - **Confirm each finding on the tree before passing it on**: a review is a
   claim, like any other report. A finding that does not hold goes back to the
   reviewer with the evidence, and is closed when the reviewer agrees or the user
-  decides; it is never dropped silently. One the user declines goes in the
-  backlog, under considered and declined.
+  decides; it is never dropped silently. One the user declines goes in the doc
+  that owns the topic, as considered and declined.
 - **Every round, the coder runs a light gate** before the change goes back: the
   formatter, plus the linter and the tests scoped to the packages the change
   touches.
@@ -1351,8 +1393,8 @@ as usual:
   linter and tests scoped to the package) finishes in reasonable time on the
   budget.
 - Leave the rest (workspace-wide refactors, anything whose only check is a GPU
-  or perf run) in the backlog marked as waiting for normal mode, rather than
-  starting it.
+  or perf run) in the backlog, with the item's file saying that it waits for
+  normal mode, rather than starting it.
 
 **CI runs the full gate.** A slice still needs a green full gate on its final
 tree before it lands; in low compute mode that is CI's run, not a local one.
