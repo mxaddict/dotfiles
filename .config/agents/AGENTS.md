@@ -875,13 +875,15 @@ not for users: a changelog says what shipped, the backlog says what did not.
   trade-off, so the question can be answered without re-doing the research.
 
 **`docs/backlog/README.md` is the list:** one line per open item, its title
-linked to its file, and nothing else, since a status or a reason there drifts
-from the file. Decisions waiting on the user and the work queue (what to pick up
-next) come first; the rest is grouped by area and sorted by file name.
+linked to its file. Where the item has a ticket, its number follows:
+`- [Title](kebab-name.md) (#123)`, or `(ABC-123)`. Nothing else goes there,
+since a status or a reason drifts from the file. Decisions waiting on the user
+and the work queue (what to pick up next) come first; the rest is grouped by
+area and sorted by file name.
 
 **Each item is a file of its own**, `docs/backlog/<kebab-name>.md`. The name is
-its id; it has no number, since its place in the list changes and two sessions
-would take the same one. How to write it:
+its id, and the file name has no number of its own, since its place in the list
+changes and two sessions would take the same one. How to write it:
 
 - A title, a date, and enough context to act on months later without the
   conversation that produced it. If it only makes sense to someone who was
