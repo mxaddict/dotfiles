@@ -242,9 +242,8 @@ notification, Wi-Fi, audio and Bluetooth binds and the `krypt menu` commands run
   FUSE and similar filesystems.
 - **Low compute mode does not pin jobs to CPUs on macOS:** macOS has no CPU
   affinity API, so a job there gets niceness 19 and the background band only,
-  and says so; several jobs together can use more than `LOW_COMPUTE_CPUS` cores.
-  `## Low compute mode` in `.config/agents/AGENTS.md` asks agents to start one
-  heavy job at a time there.
+  and says so; a tool that ignores the parallelism variables, or a job already
+  running when the mode came on, can use more than `LOW_COMPUTE_CPUS` cores.
 - **GPU use in low compute mode is a rule only.** Nothing in `gatr` stops a job
   from using the GPU; `## Low compute mode` in `.config/agents/AGENTS.md` asks
   agents not to. Hiding devices from jobs (`CUDA_VISIBLE_DEVICES=`,
