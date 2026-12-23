@@ -20,11 +20,23 @@ Start Neovim headless on the deployed config and fail on the errors it prints.
 Checked locally in a throwaway home (2026-11-10):
 `nvim --headless "+Lazy! sync" +qa` installs the plugins and exits in about 17
 seconds, and **exits 0 even when the config raises an error**, so the job has to
-read the output, not trust the exit code. A first attempt was backed out: on the
-runners the plugin install is asynchronous (mason fetches `tree-sitter-cli`
-after startup, and a non-interactive sync exits first), the injected broken spec
-did not surface its error on Linux, and macOS reported a startup error never
-seen here. Read `docs/backlog.md` for what CI showed before retrying.
+read the output, not trust the exit code.
+
+A first attempt (2026-12-12) ran that command against the sandboxed config in
+`test-setup.ps1` and was backed out with `git revert` (commits `3f4b4cf` and
+`685efa2`). What CI showed, in order:
+
+- LazyVim installs `tree-sitter-cli` through mason after startup, and a
+  non-interactive sync exits first, so nvim-treesitter's spec build reported
+  unmet requirements until the CLI was installed up front.
+- With that fixed, the deliberately broken config did not surface its error on
+  `ubuntu-latest`: that run printed nothing, though the same shape worked
+  locally.
+- `macos-latest` reported a startup `stack traceback: [C]: in function 'error'`
+  that has not been reproduced on Linux.
+
+Retrying needs a startup path that does not race mason's asynchronous installs,
+and per-OS output that says what failed.
 
 ## 2. Check the manifests agree with the tree
 
@@ -39,24 +51,19 @@ A script over `.krypt/*.toml` and `git ls-files`, run in `lint.yml`:
   `.local/bin/.root-configs`, which `krypt system root` runs from the clone,
   README ...).
 
-All four that failed the third check are handled now (2026-12-12):
-`.config/hjkl/config.toml` is a `[[template]]` (hjkl persists `:set` and dock
-changes to it), `.config/hrdr/config.toml` and `.codex/config.toml` are
-`[[template]]`s as well (they hold values a machine changes — hrdr its model and
-statusbar, codex its `[projects.*]` trust entries — which a link would report as
-drift), and `.agents/` is untracked. The check can be built as written, with no
+The files that failed the third check were handled on 2026-12-12, so it needs no
 exception list.
 
 ## 3. Run the setup wizard non-interactively
 
 `krypt setup --yes --skip-hooks` fills every prompt with its default and runs
-the writers (`gitconfig`, `hypr_vars`, ...), which no CI job runs today. Run it
-in `test-setup.ps1`'s sandbox and check what each writer produced, for example
-that `~/.gitconfig.local` parses with `git config --file`.
+the writers (`gitconfig`, `generic_template`), which no CI job runs today. Run
+it in `test-setup.ps1`'s sandbox and check what each writer produced, for
+example that `~/.gitconfig.local` parses with `git config --file`.
 
 ## Not in this phase
 
-Already in the backlog, with their reasons: running `krypt update` and its
-post-update hooks in CI (they install packages, the agent CLIs and cargo tools,
-so a run is long and needs network), installing every deps group rather than
-only `core`, and PSScriptAnalyzer warnings.
+In the backlog, with their reasons: running `krypt update` and its post-update
+hooks in CI and installing every deps group
+([CI coverage](../backlog/ci-coverage-gaps.md)), and PSScriptAnalyzer warnings
+([check gaps](../backlog/ci-check-gaps.md)).

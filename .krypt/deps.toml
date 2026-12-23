@@ -31,7 +31,7 @@ dnf = [
     "python3", "ripgrep", "unzip", "wget", "zoxide",
 ]
 # Homebrew disabled its alacritty cask on 2026-09-01 (fails Gatekeeper); see
-# docs/backlog.md.
+# docs/backlog/macos-terminal.md.
 brew = [
     "bat", "btop", "eza", "fastfetch", "fd", "fish", "fzf", "git", "jq",
     "neovim", "python", "ripgrep", "starship", "tealdeer", "unzip", "wget",
@@ -154,15 +154,17 @@ apt = ["duf", "dysk"]
 dnf = ["cargo:dysk", "duf", "firefox", "thunderbird"]
 # Tailscale: Arch installs it in the system group. macOS takes the standalone
 # app. scoop's extras/tailscale refuses to install without admin rights, and
-# Debian and Fedora need Tailscale's own repository; see docs/backlog.md.
+# Debian and Fedora need Tailscale's own repository; see
+# docs/backlog/tailscale-install.md.
 brew = ["duf", "dysk", "firefox", "tailscale-app", "thunderbird"]
 scoop = ["duf", "extras/firefox", "extras/thunderbird"]
 
 # kryptic-sh tools. Arch uses the AUR -bin packages (via paru), macOS the
 # kryptic-sh Homebrew tap and Windows the kryptic-sh scoop bucket. Other systems
 # build the ones published on crates.io with cargo, which needs a default Rust
-# toolchain (the dev group's rustup). pikr, buffr, inbx, hodl and krypt publish
-# no crate or distro repository; see docs/backlog.md.
+# toolchain (the dev group's rustup). buffr, inbx and hodl have no usable crate
+# (docs/backlog/linux-packages.md); pikr and krypt-cli are on crates.io but not
+# listed yet (docs/backlog/cargo-pikr-krypt.md).
 [[deps]]
 group = "kryptic"
 # lyr and pikr render with Vulkan. Their packages bring the loader but no

@@ -20,7 +20,7 @@ genuinely shell-shaped.
   packages for Debian/Ubuntu (apt), Fedora (dnf), macOS (Homebrew) and Windows
   (scoop, with PowerShell 7 and uutils coreutils standing in for fish), and CI
   resolves every package and installs the `core` group on each of them. Known
-  gaps are in `docs/backlog.md`.
+  gaps are in the [backlog](docs/backlog/README.md).
 - **Display server**: Wayland (Hyprland). X11 unsupported.
 - **CPU/GPU**: x86_64, any modern Wayland-capable GPU (tested on AMD).
 - **CLI bootstrap**: `git`, `bash`, `curl`. Everything else `krypt setup`
@@ -275,15 +275,16 @@ uncommitted changes. Replace them with real files and retire the clone:
    done < ~/files-links.tsv
    ```
 
-5. Scan `$HOME` one hop for any remaining symlinks whose target still contains
-   `/.files` (for example, absolute symlinks stored inside moved directories
-   such as plugin caches), and repoint them before deleting the clone:
+5. Scan `$HOME` one hop for any remaining symlinks whose target is still in the
+   clone, and repoint them before deleting it. That finds absolute symlinks
+   stored inside moved directories (such as plugin caches), and links step 3 did
+   not list because their chain leads out of the clone again:
 
    ```bash
    find ~ -xdev -path ~/.files -prune -o -type l -print |
      while IFS= read -r link; do
        target=$(readlink "$link")
-       case "$target" in */.files/*) printf '%s\t%s\n' "$link" "$target" ;; esac
+       case "$target" in .files/* | */.files/*) printf '%s\t%s\n' "$link" "$target" ;; esac
      done
    ```
 
