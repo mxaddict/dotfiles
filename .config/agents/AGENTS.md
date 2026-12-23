@@ -886,10 +886,11 @@ a pull request. A name must not hint at it either: an item called "fix the login
 bypass" tells it. A crash or finding that may be a security gap (a fuzzer crash,
 say) counts as one until shown otherwise, its reproducer and corpus file
 included. Tell the user right away, and record what is needed to fix it in a
-private note outside every repository, in `~/.local/share/<project>/`, readable
-by its owner only (mode 600 where the OS has it). A session checks there before
-picking up work. This overrides the rule that every open finding gets a backlog
-item.
+private note outside every repository, in
+`~/.local/share/private-notes/<project>/`, with the directory and the note open
+to their owner only (modes 700 and 600, where the OS has them). A session checks
+there before picking up work. This overrides the rule that every open finding
+gets a backlog item.
 
 Pushing the complete, reviewed fix is what makes it public: its commit message
 and changelog entry then say what was fixed, without attack steps, and its
