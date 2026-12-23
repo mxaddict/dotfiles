@@ -149,7 +149,10 @@ landing on the default branch:
    branch:** in a repo that works on its default branch, commit and push it
    there, so the next session sees it without knowing the branch exists. Where
    `docs/backlog/` is not tracked (most likely gitignored), write the item into
-   the local copy.
+   the local copy. **An unfinished fix for a security gap in a public repository
+   is the exception:** commit it locally under a neutral branch name and don't
+   push it. Whatever steps 3 to 5 would record about such a gap goes in the
+   private note (Backlog, below), not the backlog.
 4. **Do not wait on CI for what was just pushed.** A wrap-up means the user is
    leaving: say which runs are still owed a verdict, note them in the backlog,
    and go straight on.
@@ -469,8 +472,9 @@ decide about.
 **Don't create files the task didn't ask for.** Prefer editing what exists;
 never add a README, a docs page or a summary/notes file on your own — a new file
 is a decision the user didn't make. The exceptions are project bookkeeping
-rather than content: a `CHANGELOG.md`, and the files under `docs/` that Backlog,
-Topic docs and Planning call for.
+rather than content: a `CHANGELOG.md`, the files under `docs/` that Backlog,
+Topic docs and Planning call for, and the private note on a security gap
+(Backlog, below).
 
 **Finish what you write.** No stubbed bodies, `TODO`s or
 `unimplemented!`/`panic!` placeholders left behind, and never swallow an error
@@ -605,7 +609,8 @@ in the one file. Split it as part of the work rather than filing it under
 Write secure code: parameterize SQL (never string-build a query), never hardcode
 a secret or token, validate and escape external input, and never build a shell
 command or a filesystem path out of unsanitized input. Don't introduce the
-vulnerability you would flag in review.
+vulnerability you would flag in review. An unfixed gap in a public repository is
+never described there (Backlog, below).
 
 **Enforce a contract, don't document one.** Reaching past the language's checks
 — `unsafe`, raw pointers and manual lifetimes, a cast/transmute/reinterpret,
@@ -873,6 +878,32 @@ not for users: a changelog says what shipped, the backlog says what did not.
   reviewed, tested or verified.
 - Decisions that need the user's call, with the options and the actual
   trade-off, so the question can be answered without re-doing the research.
+
+**Never describe an unfixed security gap in a public repository**, or in
+anything that ends up in one: not in the backlog, a plan, a topic doc, a
+changelog, a comment, a test name, a commit message, a branch name, an issue or
+a pull request. A name must not hint at it either: an item called "fix the login
+bypass" tells it. A crash or finding that may be a security gap (a fuzzer crash,
+say) counts as one until shown otherwise, its reproducer and corpus file
+included. Tell the user right away, and record what is needed to fix it in a
+private note outside every repository, in `~/.local/share/<project>/`, readable
+by its owner only (mode 600 where the OS has it). A session checks there before
+picking up work. This overrides the rule that every open finding gets a backlog
+item.
+
+Pushing the complete, reviewed fix is what makes it public: its commit message
+and changelog entry then say what was fixed, without attack steps, and its
+regression test is fine. The branch name stays neutral, and a red CI run on it
+is fixed before any other work. The fix lands without delay, and the user is
+asked for a release at once.
+
+This is for public repositories only. In a private repository an unfixed gap is
+tracked like any other finding, in its backlog and, where the team has one, in
+its ticket tracker (Jira or the like). Where the visibility isn't clear, check
+it first (`gh repo view --json visibility`, or the host's equivalent) and treat
+the repository as public until known. A private repository that is about to be
+made public is checked for recorded gaps first, in its files, git history,
+issues and pull requests.
 
 **`docs/backlog/README.md` is the list:** one line per open item, its title
 linked to its file. Where the item has a ticket, its number follows:
