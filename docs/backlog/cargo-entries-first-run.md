@@ -13,4 +13,4 @@ the same toolchain.
 
 Unverified: no apt or dnf machine has run either hook. The same first run on
 Windows is a coverage gap in krypt's own backlog (`kryptic-sh/krypt`,
-`docs/backlog.md`).
+`docs/backlog/package-managers-untested.md`).

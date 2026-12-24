@@ -7,6 +7,5 @@ krypt pipes a `[[command]]` step's stdout and stderr and gives it no stdin
 survives only through `capture`. On every OS, `krypt system nproc` prints
 nothing, and `krypt system clearkeys` cannot read its confirmation.
 
-Blocked on krypt: "Steps cannot interact with the terminal" in
-`kryptic-sh/krypt`'s `docs/backlog.md` holds the choice. If it becomes a
-per-step opt-in, set it on these two commands.
+Blocked on krypt: `docs/backlog/interactive-steps.md` in `kryptic-sh/krypt`
+holds the choice. If it becomes a per-step opt-in, set it on these two commands.
