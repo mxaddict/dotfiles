@@ -1357,8 +1357,9 @@ inherited, even when the `gatr job` wrapper was killed. Once the last of them
 exits, the kernel frees the lock and the entry stops counting at once; the next
 measurement removes the ended entries, and `gatr clean` removes those and
 whatever a killed measurement left. Never delete files in gatr's state directory
-by hand. A sub-agent's brief that has it build or test says to run that under
-`gatr job`.
+by hand. A sub-agent's brief that has it build, lint, or test says to check
+`gatr mode` first (stopping rather than running heavy work locally in
+`low-compute` mode, below) and to run heavy work under `gatr job`.
 
 A number taken without the perf lock is labelled with its load wherever it is
 written, or retaken under it; never compare figures from different measurement
@@ -1369,22 +1370,67 @@ runs.
 **Low compute mode (alias: gaming mode) gives the machine back to the user**
 while agents keep working in the background: they are gaming, or need the
 computer for other work. While it is on, every agent on the machine, in every
-harness, holds to **a couple of CPU cores between them (`LOW_COMPUTE_CPUS` in
-gatr's `src/mode.rs`) and no GPU work at all**.
+harness, does **only light work locally** — no local builds, compiles, test
+runs, or other heavy work, and no GPU work at all.
 
 **It is machine state, not a session's: read it, never assume it.** `gatr mode`
-prints `low-compute` or `normal`, and it can change mid-session, so check it at
-the start of each slice and before each heavy command. Only the user switches
-it: on "low compute mode on" / "gaming mode on" (or off), run
-`gatr mode low-compute` / `gatr mode normal` and confirm with `gatr status`.
-Never turn it off yourself, even when it blocks the work.
+prints `low-compute` or `normal`, and it can change mid-session, so always check
+`gatr mode` at the start of each slice and before starting any build or other
+heavy work. Include this check in every sub-agent brief that might build, lint,
+or test. Only the user switches it: on "low compute mode on" / "gaming mode on"
+(or off), run `gatr mode low-compute` / `gatr mode normal` and confirm with
+`gatr status`. Never turn it off yourself, even when it blocks the work.
 
-**`gatr job` enforces the CPU budget**, so heavy work keeps going through it as
-Performance measurements says. The job budget is capped at `LOW_COMPUTE_JOBS`
-slots (in gatr's `src/mode.rs`; a lower `gatr limit jobs` budget stands), and
-further jobs queue. A job that starts while the mode is on runs its command at
-the lowest CPU priority, with the build tools' parallelism variables
-(`CARGO_BUILD_JOBS`, `RUST_TEST_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`,
+**Not while it is on (unless the user explicitly asks to run it locally):**
+
+- Local builds, compiles, and linters that compile (e.g. `cargo check`,
+  `cargo clippy`, `tsc`, `go build`, `make`), test suites (even for a single
+  package), fuzzers, benches, release builds, container builds, running project
+  binaries, and large downloads or unpacks.
+- GPU work of any kind: GPU tests, shader builds, model inference or training,
+  local models included. Nothing enforces this one; it is on you.
+- Performance measurements: `gatr perf` and `perf-acquire` refuse them with
+  status 5 (`exit::LOW_COMPUTE` in gatr's `src/exit.rs`), and one still waiting
+  for its lock gives up when the mode comes on. A number taken beside a game
+  would mean nothing anyway.
+- Watchers and dev servers (`cargo watch`, `npm run dev`, `quasar dev`).
+- Raising the sub-agent caps, or running a sub-agent on a local model (model
+  inference, above). Sub-agents on remote models may still do light work, and
+  their briefs must require checking `gatr mode` before any heavy command.
+
+**Only light work runs locally**, through the coder–reviewer loop as usual:
+
+- Reading, editing, git operations, formatters (`rustfmt`, `prettier`), lockfile
+  updates, small script or config checks that do not compile or run a suite,
+  reviews, planning, backlog and docs, and CI fixes.
+- Code changes that can be written, formatted, and reviewed locally, then built,
+  linted, and tested in CI on a work branch (below).
+- Leave anything that cannot be checked in CI (work whose only check is a local
+  build, GPU run, or perf run, or in a repo without branch CI) in the backlog,
+  with the item's file saying that it waits for normal mode, rather than
+  starting it.
+
+**CI runs builds, lints, and tests.** A slice still needs a green full gate on
+its final tree before it lands; in low compute mode that is CI's run on a work
+branch, not a local one (between review rounds, the coder runs only light checks
+such as formatting). Push the reviewed slice to a temporary work branch of our
+own, watch CI for that exact sha, and once every job is green, fast-forward the
+default branch to it (`git push origin <sha>:<default>`) and delete the work
+branch; if the default branch moved meanwhile, rebase and let CI run again. A
+red run sends the slice back into the loop as a local failure would. Where CI
+does not run on branch pushes, or the repo has none, wait for `normal` mode
+(leave the slice in the backlog or parked on a temporary branch) unless the user
+explicitly asks to run it locally.
+
+**What `gatr` itself enforces on running or user-requested jobs.** Agents do not
+start local builds or other heavy work in `low-compute` mode, but `gatr job`
+still caps the CPU and I/O budget (`LOW_COMPUTE_CPUS` cores in gatr's
+`src/mode.rs`) for jobs already running when the mode turns on and for any local
+run the user explicitly asks for. The job budget is capped at `LOW_COMPUTE_JOBS`
+slots (same file; a lower `gatr limit jobs` budget stands), and further jobs
+queue. A job that starts while the mode is on runs its command at the lowest CPU
+priority, with the build tools' parallelism variables (`CARGO_BUILD_JOBS`,
+`RUST_TEST_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`,
 `CMAKE_BUILD_PARALLEL_LEVEL`, and a `-j` added to `MAKEFLAGS`) capped at
 `LOW_COMPUTE_PARALLELISM` (same file). On Linux and Windows it is also pinned to
 the same CPUs as every other job (on Linux at the lowest best-effort I/O
@@ -1401,44 +1447,6 @@ default budget (and, on Windows, at normal priority), but they keep the rest: on
 Linux the lowest CPU and I/O priority, on macOS the lowest CPU priority and the
 background band, and on every OS whatever parallelism caps the job started with,
 until it ends. Stop your own and start it again if it should run at full speed.
-
-**Not while it is on:**
-
-- GPU work of any kind: GPU tests, shader builds, model inference or training,
-  local models included. Nothing enforces this one; it is on you.
-- Performance measurements: `gatr perf` and `perf-acquire` refuse them with
-  status 5 (`exit::LOW_COMPUTE` in gatr's `src/exit.rs`), and one still waiting
-  for its lock gives up when the mode comes on. A number taken beside a game
-  would mean nothing anyway.
-- Workspace-wide builds, full test suites, fuzzers, benches, release builds,
-  container builds, large downloads or unpacks. The one exception is a slice's
-  full gate where CI cannot run it (CI runs the full gate, below).
-- Watchers and dev servers (`cargo watch`, `npm run dev`, `quasar dev`).
-- Raising the sub-agent caps. A sub-agent whose model runs remotely costs little
-  here, but its builds and tests share the same cores; one on a local model is
-  out entirely (model inference, above).
-
-**Pick work that fits the budget**, and run it through the coder–reviewer loop
-as usual:
-
-- Reviews, planning, backlog and docs, CI fixes, and changes to scripts or
-  config whose check is cheap.
-- Code in small packages whose light gate (the formatter on touched files, the
-  linter and tests scoped to the package) finishes in reasonable time on the
-  budget.
-- Leave the rest (workspace-wide refactors, anything whose only check is a GPU
-  or perf run) in the backlog, with the item's file saying that it waits for
-  normal mode, rather than starting it.
-
-**CI runs the full gate.** A slice still needs a green full gate on its final
-tree before it lands; in low compute mode that is CI's run, not a local one.
-Push the reviewed slice to a temporary work branch of our own, watch CI for that
-exact sha, and once every job is green, fast-forward the default branch to it
-(`git push origin <sha>:<default>`) and delete the work branch; if the default
-branch moved meanwhile, rebase and let CI run again. A red run sends the slice
-back into the loop as a local failure would. Where CI does not run on branch
-pushes, or the repo has none, run the full gate locally under `gatr job`,
-slowly, or leave the slice for normal mode.
 
 **Turning it off restarts nothing by itself:** work left for normal mode is in
 the backlog and starts as a new slice.
