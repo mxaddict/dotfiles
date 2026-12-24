@@ -29,6 +29,7 @@ deletes its file and its line.
 
 ## Windows
 
+- [The `agent-clis` hook failed on a Windows machine](agent-clis-windows-failed.md)
 - [Check on a Windows machine what CI cannot](windows-manual-checks.md)
 - [SSH logins to Windows are elevated](windows-ssh-elevated.md)
 
