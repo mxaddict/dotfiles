@@ -7,6 +7,7 @@ deletes its file and its line.
 ## Waiting on the owner
 
 - [Choose where cargo's config is deployed, or delete it](cargo-config-path.md)
+- [`krypt update` resets a machine's own desktop look](desktop-look-per-machine.md)
 - [The global gitignore is a drifted copy nothing deploys](git-global-ignore.md)
 - [Package the tools apt, dnf and scoop lack](linux-packages.md)
 - [Choose how macOS gets a terminal](macos-terminal.md)
@@ -14,12 +15,12 @@ deletes its file and its line.
 - [opencode cannot update itself on Windows](opencode-windows-self-update.md)
 - [The PowerShell profile misses a redirected Documents folder](redirected-documents.md)
 - [The `session` workflow stubs Claude and skips two branches](session-workflow-stub.md)
-- [Is any `~/.files` clone left?](stow-clones-left.md)
 - [Install Tailscale outside Arch and macOS](tailscale-install.md)
 
 ## Next
 
 - [Rotate the hrdr hub token](hrdr-hub-token-rotation.md)
+- [Is any `~/.files` clone left?](stow-clones-left.md)
 
 ## CI
 

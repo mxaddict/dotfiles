@@ -1,15 +1,13 @@
 # Is any `~/.files` clone left?
 
-2026-10-21
+2026-10-21, last checked 2026-12-24
 
 The README's migration retires a stow-era clone, and its steps 3 and 4 keep the
 files that `~/.claude`, `~/.claude-work` and `~/.codex` pointed at, credentials
-and session state included. It is not recorded whether any machine still has a
-clone.
+and session state included. Two Linux desktops have none, one of them migrated
+on 2026-12-24. The office laptop and the Windows and macOS machines have not
+been checked.
 
-- (a) None does: delete this item.
-- (b) One does: run the README's migration there.
-
-Recommendation: look for `~/.files` on each machine that was set up the stow way
-before picking, a suggestion and not an answer. It settles the question without
-relying on memory.
+Look for `~/.files` on each of those. Where there is one, run the README's
+migration. Once none is left, delete this item, and the global AGENTS.md
+sentence that says some machines still have symlinks into such a clone.
