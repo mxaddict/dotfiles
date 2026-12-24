@@ -12,11 +12,6 @@ src = ".gitconfig"
 dst = "${HOME}/.gitconfig"
 
 [[link]]
-src = ".gtkrc-2.0"
-dst = "${HOME}/.gtkrc-2.0"
-platform = "linux"
-
-[[link]]
 src = ".clang-format"
 dst = "${HOME}/.clang-format"
 
@@ -80,11 +75,6 @@ src_glob = ".config/cargo/**/*"
 dst = "${XDG_CONFIG}/cargo/"
 
 [[link]]
-src_glob = ".config/dconf/**/*"
-dst = "${XDG_CONFIG}/dconf/"
-platform = "linux"
-
-[[link]]
 src_glob = ".config/fish/**/*"
 dst = "${XDG_CONFIG}/fish/"
 platform = ["linux", "macos"]
@@ -98,16 +88,6 @@ platform = ["linux", "macos"]
 src_glob = ".config/gh/**/*"
 dst = "${WIN_APPDATA}/GitHub CLI/"
 platform = "windows"
-
-[[link]]
-src_glob = ".config/gtk-3.0/**/*"
-dst = "${XDG_CONFIG}/gtk-3.0/"
-platform = "linux"
-
-[[link]]
-src_glob = ".config/gtk-4.0/**/*"
-dst = "${XDG_CONFIG}/gtk-4.0/"
-platform = "linux"
 
 # Hyprland: only versioned files; the live *.lua (apps.lua, input.lua,
 # monitors.lua, workspaces.lua) are gitignored and managed via [[template]]
@@ -206,11 +186,6 @@ platform = "windows"
 [[link]]
 src_glob = ".config/wiremix/**/*"
 dst = "${XDG_CONFIG}/wiremix/"
-platform = "linux"
-
-[[link]]
-src_glob = ".config/xsettingsd/**/*"
-dst = "${XDG_CONFIG}/xsettingsd/"
 platform = "linux"
 
 [[link]]

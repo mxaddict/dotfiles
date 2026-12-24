@@ -7,7 +7,6 @@ deletes its file and its line.
 ## Waiting on the owner
 
 - [Choose where cargo's config is deployed, or delete it](cargo-config-path.md)
-- [`krypt update` resets a machine's own desktop look](desktop-look-per-machine.md)
 - [The global gitignore is a drifted copy nothing deploys](git-global-ignore.md)
 - [Package the tools apt, dnf and scoop lack](linux-packages.md)
 - [Choose how macOS gets a terminal](macos-terminal.md)

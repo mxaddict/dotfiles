@@ -81,6 +81,39 @@ src     = ".config/hjkl/config.toml"
 dst     = "${XDG_CONFIG}/hjkl/config.toml"
 prompts = []
 
+# The desktop look differs between machines, so krypt seeds these and keeps a
+# machine's own values. A machine with its own look also puts it in its dconf
+# user.ini, which the dconf-load hook below loads on `krypt update`.
+[[template]]
+src      = ".gtkrc-2.0"
+dst      = "${HOME}/.gtkrc-2.0"
+prompts  = []
+platform = "linux"
+
+[[template]]
+src      = ".config/gtk-3.0/settings.ini"
+dst      = "${XDG_CONFIG}/gtk-3.0/settings.ini"
+prompts  = []
+platform = "linux"
+
+[[template]]
+src      = ".config/gtk-4.0/settings.ini"
+dst      = "${XDG_CONFIG}/gtk-4.0/settings.ini"
+prompts  = []
+platform = "linux"
+
+[[template]]
+src      = ".config/xsettingsd/xsettingsd.conf"
+dst      = "${XDG_CONFIG}/xsettingsd/xsettingsd.conf"
+prompts  = []
+platform = "linux"
+
+[[template]]
+src      = ".config/dconf/user.ini"
+dst      = "${XDG_CONFIG}/dconf/user.ini"
+prompts  = []
+platform = "linux"
+
 # ---------------------------------------------------------------------------
 # [prompts.*] — wizard sections
 # ---------------------------------------------------------------------------

@@ -139,6 +139,35 @@ Hooks declared in `.krypt.toml` (`[[hook]] when = "post-update"`) cover:
   `~/.local/bin`) and opencode in `~/.opencode/bin`, which the fish and
   PowerShell configs put on `PATH`
 
+### A machine's own desktop look
+
+`~/.gtkrc-2.0`, `gtk-3.0/settings.ini`, `gtk-4.0/settings.ini`,
+`xsettingsd.conf` and `dconf/user.ini` each follow the repo until edited on the
+machine. From then on krypt keeps the edited file, so a later change to the
+repo's look has to be copied into it by hand. A look set through GNOME's
+settings or nwg-look is not in `dconf/user.ini`, so the next `dconf-load` resets
+it unless it is dumped there with the `dconf dump` loop below. A machine that
+edits these files only after a `krypt update` with this setup needs nothing
+else. One that edited them before does this once, in bash, with its own look
+active, so that krypt records them as templates and `dconf-load` loads that
+look:
+
+```bash
+files=(.gtkrc-2.0 .config/gtk-3.0/settings.ini .config/gtk-4.0/settings.ini
+  .config/xsettingsd/xsettingsd.conf .config/dconf/user.ini)
+krypt update --skip-hooks
+tar -C ~ -cf ~/own-look.tar "${files[@]}" &&
+  git -C ~/.config/krypt/repo archive HEAD "${files[@]}" | tar -C ~ -x
+krypt update --skip-hooks
+tar -C ~ -xf ~/own-look.tar
+for s in org/gnome/desktop/interface org/gnome/desktop/wm/preferences \
+  org/gnome/nautilus/preferences; do
+  dconf dump "/$s/" | sed "s|^\[/\]\$|[$s]|"
+  echo
+done > ~/.config/dconf/user.ini
+krypt diff # clean; then delete ~/own-look.tar
+```
+
 ### Forking
 
 `krypt init` accepts any HTTPS / SSH git URL. Point it at your fork.
@@ -312,7 +341,7 @@ uncommitted changes. Replace them with real files and retire the clone:
 
 Your machine's own files, the `[[template]]` destinations such as
 `~/.gitconfig.local` and `~/.config/hypr/monitors.lua`, differ from the repo on
-purpose: krypt leaves them alone and counts them in "conflicts skipped". The old
+purpose: krypt leaves them alone and counts them in "templates kept". The old
 `~/.config/hypr/{apps,input,monitors}.conf` are not read any more, since
 `hyprland.lua` loads `apps.lua`, `input.lua` and `monitors.lua` instead; move
 your settings across before deleting them.
