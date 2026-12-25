@@ -1547,3 +1547,19 @@ Report what was freed, from the figure the tool prints (`cargo clean` ends with
 `Removed N files, X total`) or from free space read before and after, and name
 anything kept on purpose (an artifact the user wants, a cache the next step
 reuses) with its path.
+
+## Status reports
+
+When the user asks for status (`status`, `status?`, `status report?`, `report?`,
+or similar), reply with a short, structured report covering three things:
+
+- **In progress (and recently landed):** what is actively running right now
+  (task, sub-agent, gate or CI run and its live state), plus a brief list of
+  what has already landed in the current session.
+- **Current goal:** the active goal set for the session (or state plainly that
+  no goal is active).
+- **Up next in the queue:** the ordered next items from the project's backlog or
+  plan queue.
+
+Keep it scannable and grounded in live state — check running tasks, CI runs or
+`git status` before answering rather than guessing from memory.
