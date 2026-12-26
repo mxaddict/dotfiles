@@ -17,8 +17,8 @@ description:
   boilerplate wiring, doc updates, and codebase scouting / research.
 - **Never pass `Model: "pro"`** on consumer Pro/Ultra accounts while `agy`
   (`1.5.23`) maps `"pro"` to `gemini-4-hydrogen-tiered-xhigh`: be explicit
-  (`"inherit"` for Neon, `"Gemini Hydrogen (High)"` / `"Gemini Hydrogen (Medium)"`
-  for Hydrogen) instead of relying on `"pro"`.
+  (`"inherit"` for Neon, `"Gemini Hydrogen (High)"` /
+  `"Gemini Hydrogen (Medium)"` for Hydrogen) instead of relying on `"pro"`.
 
 ## Gemini 4 Model Tiers (Reference)
 
