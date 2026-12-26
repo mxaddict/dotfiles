@@ -1,0 +1,21 @@
+name: pr-closed
+
+# Cancels the CI runs a merged or closed pull request leaves behind. Every
+# workflow that runs on pull_request must be listed in the matrix.
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  cancel:
+    strategy:
+      matrix:
+        workflow: [agents, deps, lint, session, setup]
+    uses: kryptic-sh/actions/.github/workflows/cancel-closed-pr.yml@6470e9e07cc476a83014ab07e2bdaf4140f7da29 # v0.10.0
+    with:
+      # Repeats the concurrency group each listed workflow gives a pull request;
+      # no check catches a drift. Never use github.ref (the base branch after a
+      # merge) or github.workflow (this workflow's name) here.
+      group: ci-${{ matrix.workflow }}-${{ github.event.pull_request.number }}
