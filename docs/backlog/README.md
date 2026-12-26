@@ -43,5 +43,5 @@ deletes its file and its line.
 ## Agent tools
 
 - [Finish the gatr cut-over on the other machines](gatr-cutover.md)
-- [Drop two Windows gatr caveats once a release fixes them](gatr-windows-caveats.md)
+- [Drop the Windows gatr caveat once a release fixes it](gatr-windows-caveats.md)
 - [Add the other machines to the hrdr hub](hrdr-hub-nodes.md)

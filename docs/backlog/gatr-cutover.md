@@ -9,9 +9,7 @@ install gatr, and re-run `gatr mode low-compute` if the mode was on. Then remove
 `~/.cache/agent-locks` by name once no `agent-lock` job is running there.
 
 `krypt update` does not upgrade an installed gatr, while the rules in
-`.config/agents/AGENTS.md` describe a recent one. A Windows machine was still on
-0.1.0 on 2026-12-24: upgrade it with its package manager (`scoop update gatr`
-where scoop installed it), once no job runs under the old version.
-
-The Arch desktop has gatr and no `~/.cache/agent-locks` (checked 2026-12-24).
-The other machines were not checked.
+`.config/agents/AGENTS.md` need 0.3.0 or newer. Upgrade it with the machine's
+package manager, after the jobs that run or wait have finished (`gatr status`),
+and every copy on the machine together: 0.2.0 may move running jobs of 0.3.0 to
+other CPUs, which can crash a build.

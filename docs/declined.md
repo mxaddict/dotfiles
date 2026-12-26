@@ -9,10 +9,11 @@
   non-fast-forward, which a refspec without `+` refuses. Add the rule only with
   a case that reproduces.
 - **Hiding the GPU from jobs in low compute mode** (`CUDA_VISIBLE_DEVICES=`,
-  `HIP_VISIBLE_DEVICES=`, a Vulkan device filter). Nothing in `gatr` stops a job
-  from using the GPU; "Low compute mode" in `.config/agents/AGENTS.md` asks
-  agents not to. Hiding devices is per vendor, and missed by any program that
-  ignores it.
+  `HIP_VISIBLE_DEVICES=`, a Vulkan device filter). Since 0.3.0 `gatr` refuses
+  `gatr job --gpu` in that mode, but it cannot see GPU work started without the
+  flag, and a GPU job that already runs goes on; "Low compute mode" in
+  `.config/agents/AGENTS.md` asks agents to start none. Hiding devices is per
+  vendor, and missed by any program that ignores it.
 - **Picking Vulkan drivers by GPU** (decided 2026-11-05). The `kryptic` deps
   group installs mesa's drivers for every vendor, and the loader uses only those
   matching a GPU, so one fixed list works everywhere. Detecting the vendor

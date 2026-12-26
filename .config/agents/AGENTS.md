@@ -1301,60 +1301,89 @@ which they were.
 alike) is one readers/writer lock for everything running under this user's home,
 kept as files in its state directory (`GATR_DIR`, by default `~/.cache/gatr`, or
 `$XDG_CACHE_HOME/gatr` on Unix when that is set), so every harness (Claude,
-Codex, opencode, ...) shares it. Its locks are the kernel's file locks, which a
-network filesystem does not keep dependably: on a network home (NFS, SMB, FUSE
-and the like) gatr warns on every call, so point `GATR_DIR` at a local
-directory. A shell inside WSL, a VM or a container has a home and a lock of its
-own, which the host's never sees, so work there is launched from the host
-(below). Heavy jobs register while they run and share the machine under a job
-budget (below). A measurement takes the perf lock, which stops new jobs from
-starting, and waits until the running ones have finished. Waiters queue: a
-measurement lets every job queued before it start first, and measurements go in
-the order they started waiting, so a sweep needs no pause between its runs. The
-lock and its queue are the whole protocol: sessions do not message each other to
-pause, to reply "paused" or to say "done". In low compute mode (below) gatr also
-holds every job to a small CPU budget and refuses measurements.
+Codex, opencode, ...) shares it. A shell inside WSL, a VM or a container has a
+home and a lock of its own, which the host's never sees, so work there is
+launched from the host (below). Jobs register while they run and share the
+machine by size and priority (below). A measurement takes the perf lock, which
+stops new jobs from starting, and waits until the running ones have finished.
+Waiting jobs go by priority, then sessions take turns. A measurement lets the
+jobs go first that have a higher priority, or the same one and a longer wait, so
+a sweep needs no pause between its runs. The lock and its queue are the whole
+protocol: sessions do not message each other to pause, to reply "paused" or to
+say "done". In low compute mode (below) gatr also holds every job to a small CPU
+budget and refuses measurements and GPU jobs.
 
-**Heavy work runs under `gatr job`:**
+**These rules need gatr 0.3.0 or newer** (`gatr --version`). An older one
+refuses `--size`, `--priority` and `--gpu` with status 2: leave them out, know
+that nothing keeps GPU jobs apart there, and tell the user. Don't upgrade it
+while jobs run.
+
+**Heavy work runs under `gatr job`, with the size it costs:**
 
 ```bash
-gatr job --what "clippy, krypt workspace" -- cargo clippy --all-targets -- -D warnings
+gatr job --size medium --what "clippy, krypt-core" -- cargo clippy -p krypt-core --all-targets -- -D warnings
 ```
 
-Heavy means a build, a test suite, a workspace-wide linter, a fuzzer, a bench
-that is not itself the measurement, GPU work, a large download or unpack.
-Reading, editing, git, a formatter over a few files and other small commands are
-not, and run bare. While a measurement holds the lock, or the job budget has no
-room, the job waits, saying what it is waiting on, and starts in its turn; carry
-on with the work that is not heavy meanwhile. That wait can outlast a tool
-call's timeout, so give the call a long one or run it in the background. A job
-started in the background runs under `gatr` too, so it stays registered until it
-ends. gatr writes a job's entry before starting its command, so `gatr status`
-should list it at once, or in its queue while it still waits; on Windows that is
-unmeasured, and a job may not show there straight after it starts.
+| Size     | What goes in it                                                               | What it gets                                                            |
+| -------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `small`  | Compiles nothing: a formatter over a whole repo, docs checks, source scanners | No limit in number; one build thread, two CPUs shared by all small jobs |
+| `medium` | A linter, a build or the tests of one package, a shard that only runs tests   | A place in the medium queue, a share of the build threads               |
+| `large`  | A full test suite, a workspace or release build, a container build            | A place in the large queue, a double share of the threads               |
 
-**The job budget.** In normal mode the default is dynamic: a job slot for every
-`NORMAL_MIN_CPUS_PER_JOB` logical CPUs (gatr's `src/budget.rs`), at least one. A
-job holds one slot, and queues while that does not fit or an earlier job still
-waits. As it starts, its build tools' parallelism variables (listed under Low
-compute mode) are capped at its share of the CPUs by slots in use, never under
-that same minimum; on Linux and Windows the running jobs also split the CPUs
-evenly per job, whatever their slots, as jobs start and end. `--slots K` makes a
-job hold `K` slots, so that fewer run beside it: only for one that needs more of
-the machine than a typical build (memory-hungry, or a release build with
-link-time optimization). A `K` above the budget (`gatr status` shows it, low
-compute mode's cap included) waits to run alone, and jobs queued after it wait
-behind it. `gatr limit jobs N` sets a fixed budget instead: a job's share is
-then its slots out of `N`, at least one CPU, and the CPUs are not split. It and
-`gatr limit jobs off` (the default again) are the user's setting: don't change
-it unless asked.
+- **Go by the cost** in CPU, memory and disk, not by the tool's name or how long
+  it takes: a small repo's full suite can be medium, and a linter or a test
+  shard that first compiles a whole workspace is large. Size a fuzzer or a large
+  download the same way. In doubt between two, take the larger.
+- **Never pick a smaller size to skip a queue.** A build marked `small` crawls
+  on the CPUs that it shares with every other small job.
+- **A script has the size of everything it starts together.**
+- **Always name the size;** without one a job is medium.
 
-**Whenever possible, run small `gatr` jobs instead of one big one**, so that
-other agents get their turn to queue and run theirs. A job keeps its slot until
-its whole command ends, and waiters start in the order they queued: a full gate
-run as one job holds its slot for all of it, while the same gate as several jobs
-lets a waiting job or measurement in after each. This goes in the brief of every
-sub-agent that builds, lints or tests.
+Reading, editing, git, a formatter over the files you touched and other small
+commands run bare. Everything else that loads the machine goes under `gatr job`.
+
+**Every job that uses a graphics card also gets `--gpu`,** whatever its size, so
+that only one runs at a time. Build first, in a job of its own, so that no
+compile holds the card. Use plain `--gpu`; name a card (`--gpu=NAME`, with the
+`=`) only when the user gave you its name for this machine, since gatr cannot
+tell that two names mean one card. On a nested job the outer one carries the
+flag. `gatr perf` runs alone and takes none.
+
+**Look at `gatr status` before you start a job:** it says whether one of each
+size, or one for the GPU, would start now. If yours would have to wait, queue it
+anyway, in the background, since only a queued job gets a turn, and do light
+work meanwhile.
+
+- **`--priority high`**, or `gatr priority ID high` for a job that already
+  waits, is for security work and for what is urgent, such as a default branch
+  or a release that is broken now. Weigh it against what `gatr status` shows: it
+  goes before waiting jobs of a lower priority, but stops no running one. A slow
+  gate is not urgent, and a user waiting for a job does not by itself make it
+  so.
+- **`--priority low`** is for what nobody waits on: fuzzing, sweeps.
+- **Everything else stays `normal`.** Change only your own jobs. Waiting raises
+  a job's priority over time, nothing that runs is stopped, and sessions take
+  turns, so queueing many jobs at once gains nothing. In a harness gatr does not
+  know (it knows Claude Code and Gemini CLI), set `GATR_SESSION` to one value,
+  the same in every call of the session, or turns go by repository.
+
+A job that has to wait says what for, and starts in its turn; carry on with the
+work that is not heavy meanwhile. That wait can outlast a tool call's timeout,
+so give the call a long one or run it in the background. A job started in the
+background runs under `gatr` too, so it stays registered until it ends. gatr
+writes a job's entry before starting its command, so `gatr status` should list
+it at once, or in its queue while it still waits; on Windows that is unmeasured,
+and a job may not show there straight after it starts.
+
+The limits on medium and large jobs (`gatr limit`) are the user's setting: don't
+change them unless asked.
+
+**Whenever possible, run several short `gatr` jobs instead of one long one**, so
+that other agents get their turn to queue and run theirs. A job keeps its place
+until its whole command ends: a full gate run as one job holds its place for all
+of it, while the same gate as several jobs lets a waiting job or measurement in
+after each. This goes in the brief of every sub-agent that builds, lints or
+tests.
 
 - **One step, one job:** the linter, the build, the tests and the docs each get
   their own `gatr job`, never one `bash -c 'a && b && c'` or a script that runs
@@ -1365,9 +1394,9 @@ sub-agent that builds, lints or tests.
   target with a time limit. The parts together must still run everything the
   whole did: check that none is missing before calling it green.
 - **Run the parts one after another, not all at once.** Parts started together
-  take several slots and queue ahead of everyone who comes later, which is the
-  same problem again; builds that share a build directory also only wait on each
-  other's lock while each holds a slot.
+  take several places at once, which is the same problem again; builds that
+  share a build directory also only wait on each other's lock while each holds a
+  place.
 - **Split outside the wrapper.** A `gatr job` started inside another one takes
   no turn of its own, so wrap each step, not the script that calls them.
 - **Don't cut finer than helps.** Parts of a few minutes are enough; a cut that
@@ -1375,22 +1404,13 @@ sub-agent that builds, lints or tests.
 - **A measurement is not split:** its interleaved runs stay one `gatr perf`
   command (below).
 
-On Windows `gatr` runs natively, with no Git Bash in between, but a job runs a
-program, not a shell line. A bare name is looked up on `PATH` in order, with
-each `PATHEXT` extension, and never in the working directory: a `.cmd` shim on
-`PATH` runs by its bare name (`gatr job -- npm test`), but one in the repo goes
-by its path (`./build.cmd`). A script runs under Git Bash, by the interpreter
-its `#!` line names, or as a bash script when it is a `.sh` file without one:
-give it by its path (`./bench.sh` runs in the working directory); on `PATH` only
-a script whose name has an extension is found, by that name (`bench.sh`), and
-one without needs its path. A bare `bash` is Git Bash, never WSL's launcher; WSL
-runs through `wsl …`. gatr quotes what it passes to Git Bash for it, but other
-MSYS programs found on `PATH` (Git's `sort`, `grep`, `find`) re-parse their
-arguments, so one like `it's` or `*.c` can arrive changed: run those inside
-`bash -c '…'`, or avoid such arguments. Give a cmdlet or a pipeline as
-`pwsh -c '…'`. As on every OS, a command not found exits 127 and one that cannot
-start 126; on Windows that includes a script with no Git Bash or a line break in
-an argument to a `.cmd`.
+On Windows a job runs a program, not a shell line: give a cmdlet or a pipeline
+as `pwsh -c '…'`, and a command or script in the repo by its path
+(`./build.cmd`, `./bench.sh`; scripts run under Git Bash). A bare `bash` is Git
+Bash, never WSL's launcher; WSL runs through `wsl …`. MSYS programs found on
+`PATH` other than bash (Git's `sort`, `grep`, `find`) re-parse their arguments,
+so one like `it's` or `*.c` can arrive changed without an error: run those
+inside `bash -c '…'`.
 
 **Heavy work in WSL, a VM or a container is launched from the host, wrapped in
 the host's `gatr`.** The guest shares the host's CPUs, so its build loads the
@@ -1400,7 +1420,7 @@ for its whole run, and a measurement waits for it like any other job:
 ```bash
 # From Git Bash: MSYS_NO_PATHCONV keeps /mnt/c/... from being rewritten into a
 # Windows path on its way to gatr.exe.
-MSYS_NO_PATHCONV=1 gatr job --what "navio build (wsl)" -- wsl -d Ubuntu-26.04 -- bash /mnt/c/Users/me/Projects/navio/build.sh
+MSYS_NO_PATHCONV=1 gatr job --size large --what "navio build (wsl)" -- wsl -d Ubuntu-26.04 -- bash /mnt/c/Users/me/Projects/navio/build.sh
 ```
 
 A command started from a shell inside the guest, or by a daemon there, does not
@@ -1414,17 +1434,13 @@ numbers.
    before you take the lock.
 2. **Run the measurement as one command**, interleaving the builds you compare
    (A, B, A, B, …) so drift lands on both:
-   `gatr perf --what "startup, A vs B" --expires 30 -- ./bench.sh`. It lets the
-   jobs queued before it start, takes the lock, waits for the running jobs to
-   drain, runs the command, and releases the lock when it exits, fails or is
+   `gatr perf --what "startup, A vs B" --expires 30 -- ./bench.sh`. It waits for
+   the measurements ahead of it, lets the jobs with a higher priority, or the
+   same one and a longer wait, start, takes the lock, waits for the running jobs
+   to drain, runs the command, and releases the lock when it exits, fails or is
    interrupted. `--expires` counts from the end of the drain, not from when you
-   asked. New jobs wait all through the drain, so the wait for jobs is bounded:
-   `--drain MIN` (the default is `DRAIN_MIN` in gatr's `src/state.rs`) covers
-   the queued jobs and then the running ones on one clock, which stops while it
-   waits on another measurement and starts afresh at its next wait for jobs.
-   When it runs out, gatr gives up without measuring, names the jobs still
-   queued or running, and exits with status 4 (`exit::DRAIN` in gatr's
-   `src/exit.rs`). Try again later, or ask the session that owns the job.
+   asked. The drain is bounded (`--drain MIN`): when it runs out, gatr gives up
+   without measuring and names the jobs still running. Try again later.
 3. **A measurement that spans several commands** takes the lock with
    `gatr perf-acquire --what "…" --expires MIN`, which prints the lock's id.
    Each tool call is a new shell, so keep that id and write it into every later
@@ -1432,35 +1448,29 @@ numbers.
    set (without it they wait for your own lock),
    `gatr perf-extend <id> --expires MIN` extends it before it runs out, and
    `gatr perf-release <id>` releases it as soon as you are done, also when you
-   abort. While jobs are queued, a later expiry is refused with status 6
-   (`exit::QUEUED`) and the lock keeps the one it had: finish within it, or
-   release and take the lock again. A detached gatr process keeps a lock taken
-   this way until `perf-release`, until it lapses (below) or until that process
-   dies, so take it just for the measurement.
+   abort. While jobs are queued, a later expiry is refused and the lock keeps
+   the one it had: finish within it, or release and take the lock again. A
+   detached gatr process keeps a lock taken this way until `perf-release`, until
+   it lapses (below) or until that process dies, so take it just for the
+   measurement.
 4. **Record the load beside the numbers.** The lock holds back other agents, not
    desktop apps or the OS; note what was running.
 
-**A lock held well past its expiry stops holding jobs back** (the margin is
-`STALE_MARGIN_MIN` in gatr's `src/state.rs`), so that a hung measurement cannot
-stop every build on the machine: jobs go ahead past it, though a second
-measurement still waits for it to exit. The measurement that lapsed exits with
-status 3 (`exit::LOST`) when it notices and says so, as do `perf-extend` and
-`perf-release` for its id: its numbers may come from a busy machine, so discard
-them and measure again.
+**A lock held well past its expiry stops holding jobs back**, so that a hung
+measurement cannot stop every build on the machine: jobs go ahead past it,
+though a second measurement still waits for it to exit. The measurement that
+lapsed fails when it notices and says so, as do `perf-extend` and `perf-release`
+for its id: its numbers may come from a busy machine, so discard them and
+measure again.
 
 **Let `gatr` do the waiting**, never a loop over a process name. `gatr status`
-(or `gatr status --json`) shows the mode, who holds the perf lock, which jobs
-are registered, the job budget and the queue of waiters, with times in UTC. A
-job's entry counts for as long as any process holding its inherited lock runs
-(on Windows, any process of its job object holding the inherited handle): its
-command and what that started, a daemon included unless it closed what it
-inherited, even when the `gatr job` wrapper was killed. Once the last of them
-exits, the kernel frees the lock and the entry stops counting at once; the next
-measurement removes the ended entries, and `gatr clean` removes those and
-whatever a killed measurement left. Never delete files in gatr's state directory
-by hand. A sub-agent's brief that has it build, lint, or test says to check
-`gatr mode` first (stopping rather than running heavy work locally in
-`low-compute` mode, below) and to run heavy work under `gatr job`.
+(or `gatr status --json`) shows the mode, who holds the perf lock, the jobs, the
+graphics cards and the queues. A daemon that a job leaves behind keeps the job
+registered until it ends. Never delete files in gatr's state directory by hand.
+A sub-agent's brief that has it build, lint, or test says to check `gatr mode`
+first (stopping rather than running heavy work locally in `low-compute` mode,
+below) and to run heavy work under `gatr job`, and names the size of each such
+command, `--gpu` where it uses a card, and a priority other than normal.
 
 A number taken without the perf lock is labelled with its load wherever it is
 written, or retaken under it; never compare figures from different measurement
@@ -1488,12 +1498,12 @@ or test. Only the user switches it: on "low compute mode on" / "gaming mode on"
   `cargo clippy`, `tsc`, `go build`, `make`), test suites (even for a single
   package), fuzzers, benches, release builds, container builds, running project
   binaries, and large downloads or unpacks.
-- GPU work of any kind: GPU tests, shader builds, model inference or training,
-  local models included. Nothing enforces this one; it is on you.
-- Performance measurements: `gatr perf` and `perf-acquire` refuse them with
-  status 5 (`exit::LOW_COMPUTE` in gatr's `src/exit.rs`), and one still waiting
-  for its lock gives up when the mode comes on. A number taken beside a game
-  would mean nothing anyway.
+- GPU work of any kind: GPU tests, model inference or training, local models
+  included. gatr refuses `gatr job --gpu`, waiting ones too, but it cannot see
+  GPU work started without the flag; that is on you.
+- Performance measurements: `gatr perf` and `perf-acquire` refuse them, and one
+  still waiting for its lock gives up when the mode comes on. A number taken
+  beside a game would mean nothing anyway.
 - Watchers and dev servers (`cargo watch`, `npm run dev`, `quasar dev`).
 - Running a sub-agent on a local model (model inference, above). Sub-agents on
   remote models may still do light work, and their briefs must require checking
@@ -1501,9 +1511,10 @@ or test. Only the user switches it: on "low compute mode on" / "gaming mode on"
 
 **Only light work runs locally**, through the coder–reviewer loop as usual:
 
-- Reading, editing, git operations, formatters (`rustfmt`, `prettier`), lockfile
-  updates, small script or config checks that do not compile or run a suite,
-  reviews, planning, backlog and docs, and CI fixes.
+- Reading, editing, git operations, formatters (`rustfmt`, `prettier`; over a
+  whole repo as a `small` job), lockfile updates, small script or config checks
+  that do not compile or run a suite, reviews, planning, backlog and docs, and
+  CI fixes.
 - Code changes that can be written, formatted, and reviewed locally, then built,
   linted, and tested in CI on a work branch (below).
 - Leave anything that cannot be checked in CI (work whose only check is a local
@@ -1524,31 +1535,14 @@ failure would. Where CI does not run on branch pushes, or the repo has none,
 wait for `normal` mode (leave the slice in the backlog or parked on a temporary
 branch) unless the user explicitly asks to run it locally.
 
-**What `gatr` itself enforces on running or user-requested jobs.** Agents do not
-start local builds or other heavy work in `low-compute` mode, but `gatr job`
-still caps the CPU and I/O budget (`LOW_COMPUTE_CPUS` cores in gatr's
-`src/mode.rs`) for jobs already running when the mode turns on and for any local
-run the user explicitly asks for. The job budget is capped at `LOW_COMPUTE_JOBS`
-slots (same file; a lower `gatr limit jobs` budget stands), and further jobs
-queue. A job that starts while the mode is on runs its command at the lowest CPU
-priority, with the build tools' parallelism variables (`CARGO_BUILD_JOBS`,
-`RUST_TEST_THREADS`, `RAYON_NUM_THREADS`, `GOMAXPROCS`,
-`CMAKE_BUILD_PARALLEL_LEVEL`, and a `-j` added to `MAKEFLAGS`) capped at
-`LOW_COMPUTE_PARALLELISM` (same file). On Linux and Windows it is also pinned to
-the same CPUs as every other job (on Linux at the lowest best-effort I/O
-priority too): the jobs that fit the cap run side by side and share those cores.
-On macOS jobs are not pinned, since it has no CPU affinity API, and the job says
-so; there a tool that does not read those variables can take more cores. On
-every OS, pass such a tool its own parallelism flag at the same cap (jest's
-`--maxWorkers`, pytest-xdist's `-n`). Jobs already running follow the mode when
-it is switched: turning it on stops none, so more than the job cap may still be
-running, and puts the same CPU and priority limits on them, though not the
-parallelism caps, since a running process's environment cannot change. Turning
-it off puts them back on their own CPUs, split between them again under the
-default budget (and, on Windows, at normal priority), but they keep the rest: on
-Linux the lowest CPU and I/O priority, on macOS the lowest CPU priority and the
-background band, and on every OS whatever parallelism caps the job started with,
-until it ends. Stop your own and start it again if it should run at full speed.
+**What `gatr` itself does.** It holds jobs that run anyway, those already
+running and those the user asks for, to the lowest priority and, except on
+macOS, a few CPUs. It starts at most one medium and one large at a time, with
+one build thread each; one that already runs keeps its threads. It stops no
+running job, a GPU job included (`gatr status` names it). It cannot hold a tool
+that ignores the usual parallelism variables: pass that its own flag (jest's
+`--maxWorkers`, pytest-xdist's `-n`). A job that ran in this mode can stay slow
+after it: stop your own and start it again.
 
 **Turning it off restarts nothing by itself:** work left for normal mode is in
 the backlog and starts as a new slice.
