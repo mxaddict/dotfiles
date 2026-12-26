@@ -11,5 +11,19 @@ runs:
     - name: Install scoop
       shell: pwsh
       run: |
-        Invoke-Expression "& {$(Invoke-RestMethod https://get.scoop.sh)} -RunAsAdmin"
+        # get.scoop.sh sometimes answers 503 (too many connections), so try
+        # again, waiting longer each time to let it recover.
+        $waits = 15, 30, 60, 120, 240
+        for ($try = 0; ; $try++) {
+          try {
+            $installer = Invoke-RestMethod https://get.scoop.sh -ConnectionTimeoutSeconds 60 -OperationTimeoutSeconds 60
+            if (-not $installer) { throw 'empty answer' }
+            break
+          } catch {
+            if ($try -ge $waits.Count) { throw }
+            Write-Host "::warning::get.scoop.sh failed ($($_.Exception.Message)); trying again in $($waits[$try]) s"
+            Start-Sleep -Seconds $waits[$try]
+          }
+        }
+        Invoke-Expression "& {$installer} -RunAsAdmin"
         Join-Path $env:USERPROFILE 'scoop\shims' >> $env:GITHUB_PATH
