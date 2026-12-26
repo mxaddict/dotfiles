@@ -82,8 +82,9 @@ checkout.
 reported with the reason it was not.
 
 **Watch CI for the exact sha that went out**, read after the push succeeds
-(`git rev-parse @{u}`), never a `HEAD` captured before it: a commit made or
-pulled in between leaves you watching the run for different code.
+(`git rev-parse @{u}`, or `origin/<default>` when you pushed another branch's
+commit to it), never a `HEAD` captured before it: a commit made or pulled in
+between leaves you watching the run for different code.
 
 Pushing still follows the other rules: run the attribution check first, and
 tags, releases and PRs still wait until they are asked for.
@@ -1019,42 +1020,38 @@ rule above.
 
 ## Agents
 
-**At most 1 read-only sub-agent and 1 write-capable sub-agent per project at a
-time** — per repo the session is touching, not per session. A session working in
-two repos may run up to four: one reader and one writer in each. Raising either
-is a deliberate call, never a default.
+**There is no fixed limit on sub-agents: run as many as the work can use, within
+reason.** `gatr` keeps their load on the machine sane (Performance measurements,
+below), so every heavy command they run goes through it. What bounds the number
+is your side of it:
 
-**A write agent's scope is its own repo.** That keeps write sets disjoint across
-repos by construction, and within one repo there is still only one writer, so no
-two writers ever share a working tree.
+- **Each one needs work of its own**, independent of what the others do.
+  Splitting one task between agents that wait on each other gains nothing.
+- **Each report has to be read and verified**, and each agent spends tokens.
+  Start no more than you can review carefully.
 
-hrdr's `max_readonly_subagents` / `max_write_subagents` are session-wide totals:
-hrdr has no notion of a project, so it cannot enforce this rule. Treat them as
-an outer ceiling and keep the per-repo count yourself. A multi-repo session that
-needs the full allowance raises the totals for that run (config, env or flag) to
-one of each per repo, and still holds each repo to its own pair.
+**Two writers never share a working tree.** Sub-agents work in the parent's tree
+unless told otherwise, with every edit live for the others at once, so one's
+formatter run or `git checkout` undoes another's work, and a brief saying "touch
+only these paths" is not a lock. This counts another session's writers in the
+same checkout, and you: while a writer works in a tree, don't edit its files,
+switch branches or rebase there. Land from a tree no writer is using. Each
+writer that runs beside another gets:
 
-The two caps exist for different reasons:
+- **a worktree of its own**, on a branch of its own. Keep a few and reuse them
+  from slice to slice, since each holds a build directory (Disk space, below);
+- **files that do not overlap with the others'**, apart from shared bookkeeping
+  (the changelog, the backlog list, a lockfile), whose conflicts are settled
+  when the slice is rebased to land. If you cannot state the sets and see that
+  they are disjoint, it is one task, not two.
 
-- **Writes are capped at one per repo because they race.** Every sub-agent
-  shares the parent's working tree — no isolation, no hand-back step, every edit
-  immediately live for the others — so two writers are two processes editing the
-  same files with nothing between them, and one's formatter run or
-  `git checkout` undoes the other's work mid-flight. The cap is the only thing
-  that actually prevents that; a brief saying "touch only these paths" is a
-  convention, and a convention is not a lock.
-- **Reads are capped at one per repo for review burden**, not racing — they
-  change nothing and cannot collide. But each holds a model context, spends
-  tokens, and lands a report you have to read and verify. A wide fan-out is one
-  too wide to review carefully, which is what makes it worse than a narrow one.
+The session lands their slices one by one (Gates and batches, below).
 
 Whether one or several are running:
 
-- **Name the exact paths the write agent owns**, and tell it to touch nothing
-  else. The cap serializes writers against each other, not against you — the
-  parent has uncommitted work in that same tree. If you ever raise the cap,
-  disjoint write sets are the precondition: cannot state them and see they do
-  not overlap, it is one task, not two.
+- **Name the working tree and the exact paths the write agent owns**, and tell
+  it to touch nothing else (a reviewer gets the path of the tree too): a writer
+  in your own tree works beside your uncommitted changes.
 - **A write agent must not run anything repo-wide.** `cargo fmt --all`, a
   codemod, `git checkout`/`restore`/`stash`: each rewrites files outside its
   brief, including the parent's work in progress, and what they discard is not
@@ -1120,8 +1117,8 @@ branch or counts as done.
   tests, its changelog entry, and the backlog, topic doc and plan edits for what
   the slice itself ships or closes (Backlog, Topic docs and Planning, above), a
   closed phase's leftovers moved to the backlog among them. **The reviewer** is
-  a read-only sub-agent, within the caps in Agents. Give it the brief and the
-  diff, not your verdict on them, and name the failure modes that matter.
+  a read-only sub-agent. Give it the brief and the diff, not your verdict on
+  them, and name the failure modes that matter.
 - **The main session orchestrates.** It briefs both agents, passes findings
   between them (confirmed on the tree first, below), re-runs the verification
   itself, sees each gate through, commits, pushes and watches CI. It also
@@ -1165,9 +1162,9 @@ branch or counts as done.
 - **Where the harness cannot start a sub-agent for a role**, say plainly which
   role had none: that the change was not written by a separate coder, that it
   was not independently reviewed, or both. Without a write sub-agent the main
-  session writes the change itself; a writer that is only busy is waited for,
-  not replaced. Reviewing its own diff is not the loop, so a read-only reviewer
-  still reads it wherever one can be started.
+  session writes the change itself; a busy writer is no reason to: start another
+  in its own worktree, or wait. Reviewing its own diff is not the loop, so a
+  read-only reviewer still reads it wherever one can be started.
 
 Report how it ended: that the last review found nothing, which gate ran on that
 tree and its result, and anything the user declined.
@@ -1491,9 +1488,9 @@ or test. Only the user switches it: on "low compute mode on" / "gaming mode on"
   for its lock gives up when the mode comes on. A number taken beside a game
   would mean nothing anyway.
 - Watchers and dev servers (`cargo watch`, `npm run dev`, `quasar dev`).
-- Raising the sub-agent caps, or running a sub-agent on a local model (model
-  inference, above). Sub-agents on remote models may still do light work, and
-  their briefs must require checking `gatr mode` before any heavy command.
+- Running a sub-agent on a local model (model inference, above). Sub-agents on
+  remote models may still do light work, and their briefs must require checking
+  `gatr mode` before any heavy command.
 
 **Only light work runs locally**, through the coder–reviewer loop as usual:
 
@@ -1581,13 +1578,14 @@ gigabytes on its own. Nothing else on the machine removes them.
   clean is a repo-wide command, which the Agents rules keep out of a write
   agent's brief. Temporary files are deleted by whoever made them (below).
 
-**Reuse one checkout per stream of work, with incremental builds left on.** A
-fresh worktree or clone per slice starts every build cold, which costs minutes
-and, for a Rust workspace, tens of gigabytes; don't turn incremental compilation
-off locally (`CARGO_INCREMENTAL=0`) to save space either. Between slices, once
-the last one is pushed, `git status` is clean and no sub-agent is working in the
-tree, run `git fetch` and start the next slice from the remote default branch in
-the same checkout (`git symbolic-ref --short refs/remotes/origin/HEAD` prints
+**Reuse one checkout per stream of work, with incremental builds left on;**
+writers that run in parallel are a stream each (Agents, above). A fresh worktree
+or clone per slice starts every build cold, which costs minutes and, for a Rust
+workspace, tens of gigabytes; don't turn incremental compilation off locally
+(`CARGO_INCREMENTAL=0`) to save space either. Between slices, once the last one
+is pushed, `git status` is clean and no sub-agent is working in the tree, run
+`git fetch` and start the next slice from the remote default branch in the same
+checkout (`git symbolic-ref --short refs/remotes/origin/HEAD` prints
 `origin/<default>`; if it fails, run `git remote set-head origin --auto` first):
 
 - **Where work goes through branches:**
@@ -1598,6 +1596,16 @@ the same checkout (`git symbolic-ref --short refs/remotes/origin/HEAD` prints
   `@{u}`, so the attribution check reads `origin/<default>..HEAD` instead.
 - **Where work lands on the default branch:** `git switch <default>`, then
   `git pull --ff-only`.
+- **In a parallel writer's worktree:** the branch form above in every repo,
+  since git won't check out one branch in two worktrees. Where work goes through
+  branches, push and land it as usual there. Where work lands on the default
+  branch, the branch needs no push of its own: the session rebases it onto
+  `origin/<default>`, runs the gate and the attribution check, and pushes it
+  with `git push origin <sha>:<default>`.
+
+**Before the session ends, go through `git worktree list`:** land or park what
+each of yours holds, then remove it with `git worktree remove <literal path>`,
+never `--force`.
 
 A stream of slices is one task for the When bullet above, so its build output is
 cleaned when the stream or the session ends, not between slices.
