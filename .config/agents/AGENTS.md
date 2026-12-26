@@ -216,6 +216,13 @@ the formatter (`rustfmt --edition <edition> <files>` by the coder,
 three, every time — clippy and the tests green while formatting was skipped is a
 red CI run over whitespace.
 
+**Where a repo has its own format command, use it in place of `cargo fmt`, and
+give `rustfmt <files>` the same options.** For example, the alias
+`fmtv = "fmt --all -- --config imports_layout=Vertical"` in `.cargo/config.toml`
+means `cargo fmtv`, `cargo fmtv --check` and
+`rustfmt --edition <edition> --config imports_layout=Vertical <files>`. A plain
+`cargo fmt` there undoes the repo's layout.
+
 Between review rounds, clippy and the tests cover the crates the change touches
 (`-p <crate>`), and in the light gate (Gates and batches, below) those that
 depend on them too. A write sub-agent formats only the `.rs` files it touched
