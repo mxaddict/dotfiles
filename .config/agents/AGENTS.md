@@ -952,7 +952,9 @@ Keeping it lean:
 A repo still on `docs/backlog.md` or `docs/plan/00-index.md` is converted in a
 change of its own: each open item gets a file, facts worth keeping move to topic
 docs, the rest is deleted, and `00-index.md` becomes `README.md`. Until then,
-new items go in the old file.
+new items go in the old file. Numbered plans lose the number (file name, title,
+line in the list, done ones too) in a change of their own, with every reference
+to them except in commit messages and released changelog entries.
 
 ## Topic docs
 
@@ -982,10 +984,11 @@ Every project keeps its plans under `docs/plan/`, next to `docs/backlog/`. The
 two split the work: **the plan says what we intend to build and in what order;
 the backlog says what was raised and not done.**
 
-- **`docs/plan/README.md` is the list of plans:** one line per phase, linking to
-  its file, with its status.
-- **Each phase gets its own file**, `docs/plan/NN-name-of-phase.md`, numbered in
-  build order (`01-…`, `02-…`) with a kebab-case name.
+- **`docs/plan/README.md` is the list of plans:** one line per phase, in build
+  order, linking to its file, with its status.
+- **Each phase gets its own file**, `docs/plan/<kebab-name>.md`. The name is its
+  id, with no sequence number in the file name or the title, since the order
+  changes. Other text cites the plan by its name, linked.
 
 **A new project starts with both.** `docs/backlog/README.md`,
 `docs/plan/README.md` and the first phase files are part of the initial
