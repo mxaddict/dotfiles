@@ -8,20 +8,8 @@ icons = "nerd"
 separator = " | "
 
 [layout]
+preset = "split"
 mode = "truncate"
-left = [
-    "dir",
-    "git",
-    "tokens_in",
-    "tokens_out",
-    "context",
-    "model",
-    "effort",
-    "subagents",
-    "tasks",
-    "quota",
-]
-right = []
 
 [segments.dir]
 style = "basename"
