@@ -25,5 +25,5 @@ is exercised through krypt:
 
 Running the post-setup hooks means `krypt setup --yes`, which also installs the
 `kryptic` deps group, the agent CLIs and, on Arch, the root configs, so a run is
-long and needs the network. The wizard itself, with hooks skipped, is in
-[plan 02](../plan/02-ci-coverage.md).
+long and needs the network. The wizard itself, with hooks skipped, is in the
+[CI coverage plan](../plan/ci-coverage.md).
