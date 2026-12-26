@@ -220,9 +220,20 @@ collaborator:
 
 - That project's rules come first, before the ones for both sides. What blocks a
   merge and what is a nit is its maintainers' call.
-- **Never merge a pull request there**, not even our own or with the rights to,
-  whether by the merge button, auto-merge or pushing its commits to the default
-  branch: the maintainers do.
+- **Merge only our own pull request there, and only once all of this holds:** a
+  maintainer other than us has approved its latest commit, no reviewer's change
+  request is open, CI has passed on that commit, we have nothing left to change
+  in it but nits that can follow in a later pull request, and we have the rights
+  to merge. Where the project asks for more (a second approval, or that its
+  maintainers merge), that holds too. This is the user's standing yes, so don't
+  ask again for each one.
+- "Our own" means opened from the user's account, with no commits from anyone
+  else's unmerged pull request. Never turn on auto-merge before all of it holds.
+  The nits go in our own notes or a local backlog, not into their repository
+  unless it keeps such a list.
+- **Never merge anyone else's there**, whatever rights we have, whether by the
+  merge button, auto-merge or pushing its commits to the default branch: the
+  maintainers do.
 
 ## Wrapping up
 
