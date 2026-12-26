@@ -70,11 +70,12 @@ everything.
 ## Pushing
 
 **Push each finished slice of work as soon as it is done.** A slice is finished
-when it is committed, its full gate is green on the final tree, and, for code,
-its last review found nothing (both in Coder and reviewer, below). Push it then,
-before starting the next slice, in every repo the session touches. Finished work
-left as a local-only commit or as uncommitted changes is invisible to CI and to
-every other machine, and dies with the checkout.
+when it is committed, its gate is green on the tree that lands (Gates and
+batches, below), and, for code, its last review found nothing (Coder and
+reviewer, below). Push it then, before starting the next slice, in every repo
+the session touches. Finished work left as a local-only commit or as uncommitted
+changes is invisible to CI and to every other machine, and dies with the
+checkout.
 
 **Before ending a session, sweep every repo it touched:** fetch, then
 `git status -sb`. Anything ahead of its upstream or dirty gets pushed, or
@@ -157,7 +158,8 @@ default branch:
    private note (Backlog, below), not the backlog.
 4. **Do not wait on CI when the user is leaving.** On an explicit wrap-up or
    pause, say which runs are still owed a verdict, note them in the backlog, and
-   go straight on.
+   go straight on. A batch left open (Gates and batches, below) gets a backlog
+   item: the last commit with a green full gate, and what is left.
 5. **Bring docs, backlog, and plans up to date, then push and sweep:** update
    relevant docs, `docs/backlog/` entries (including anything raised and not
    finished), and `docs/plan/` files to reflect what was finished, what changed,
@@ -209,26 +211,26 @@ and machine-local settings stay in untracked per-machine files.
 
 Rust project changes → always run `cargo clippy --all-targets -- -D warnings`,
 the formatter (`rustfmt --edition <edition> <files>` by the coder,
-`cargo fmt --all --check` in the full gate) and `cargo test` after. All three,
-every time — clippy and the tests green while formatting was skipped is a red CI
-run over whitespace.
+`cargo fmt --all --check` by the main session) and `cargo test` after. All
+three, every time — clippy and the tests green while formatting was skipped is a
+red CI run over whitespace.
 
-Between review rounds they are the light gate (Coder and reviewer, below):
-clippy and the tests are scoped to the crates the change touches (`-p <crate>`),
-and a write sub-agent formats only the `.rs` files it touched with
-`rustfmt --edition <edition> <files>` (matching `edition` in the crate's
+Between review rounds, clippy and the tests cover the crates the change touches
+(`-p <crate>`), and in the light gate (Gates and batches, below) those that
+depend on them too. A write sub-agent formats only the `.rs` files it touched
+with `rustfmt --edition <edition> <files>` (matching `edition` in the crate's
 `Cargo.toml`, since standalone `rustfmt` otherwise defaults to `2015`; note that
 passing a module root such as `lib.rs`, `main.rs` or `mod.rs` also formats its
 out-of-line `mod` children on disk) rather than running `cargo fmt --all`, which
 Agents (below) forbids write sub-agents from running repo-wide. The main session
-runs `cargo fmt --all --check` across the workspace in the full gate before
-pushing, and runs clippy and the tests across the **workspace**, not just the
-crate you touched: a change that is locally correct while breaking something
+runs `cargo fmt --all --check` across the workspace before a slice lands. The
+full gate runs clippy and the tests across the **workspace**, not just the
+crates you touched: a change that is locally correct while breaking something
 elsewhere is the whole reason the rest of the suite exists. A diff from the
-check goes back to the coder like any other full-gate failure, never fixed by
-the main session running `cargo fmt --all` itself. Only when the main session
-writes the change itself, because no write sub-agent can be started (Coder and
-reviewer, below), is `cargo fmt --all` its light gate.
+check goes back to the coder like any other gate failure, never fixed by the
+main session running `cargo fmt --all` itself. Only when the main session writes
+the change itself, because no write sub-agent can be started (Coder and
+reviewer, below), may it run `cargo fmt --all` itself.
 
 `cargo` here runs through a wrapper that **indents** its `error:` lines, so
 `grep -E '^error'` reports a false pass. Read the summary line it prints.
@@ -371,6 +373,14 @@ Defaults:
   when the caller is in the same workspace. A minor bump also means updating any
   internal dependency pins that name the old version, which a patch bump never
   surfaces.
+- **No cut while a batch is open** (Gates and batches, below): finish the batch
+  first. **An urgent fix the user asks to release now is the exception:** cut it
+  from the last tag, on a short branch that holds only the fix, the version bump
+  and its changelog entry, with no dependency update. The branch gets the full
+  gate and a green CI run in place of the default branch's (a repo whose CI does
+  not run on such a branch cannot do this: ask), then the tag. Right after,
+  bring the fix, the version bump and the changelog section with its links to
+  the default branch, as a slice with its own gate.
 - Every release prunes the backlog (Backlog, below), in a slice of its own
   outside the cut's commits.
 - Every cut updates dependencies (step 1), so they never fall far behind between
@@ -378,7 +388,8 @@ Defaults:
   commit before the tag is pushed — the tag deploys code that no other run has
   tested.
 - Never skip hooks or force-push: a cut happens on the default branch, which the
-  force-with-lease exception in Pushing never covers.
+  force-with-lease exception in Pushing never covers, and an urgent fix's branch
+  is not rewritten once pushed either.
 - No version field → ask before proceeding.
 - CI/deploy triggered by version tags → push starts the release; step 6 is what
   finishes it. No manual deploy.
@@ -1070,6 +1081,10 @@ Briefing them and reading what comes back:
   and the write agent will edit them, possibly outside its file list. Say so in
   the brief: such tests may be changed assertion by assertion, each change
   reported, and the reviewer compares old and new assertions line by line.
+- **Every brief repeats the delete rule**, since sub-agents break it: delete
+  files by their full literal path, never through a variable or a glob, in
+  helper scripts and scratch directories too, and never rerun a refused command
+  in another form.
 - **Tell a reviewer which failure modes matter, never what to conclude.** When
   the stakes are high, add a second reviewer who has not seen the first review:
   second looks keep finding real defects the first missed.
@@ -1091,13 +1106,13 @@ reviewer that did not write it reads it, the coder fixes everything the review
 found, and the reviewer reads it again. **Agents are fresh per slice and the
 same within it:** one coder and one reviewer carry a slice through all its
 rounds, and once the slice is done both are dropped and the next slice starts
-with a new pair. **The code is done only when a review finds no more blockers
-and no more nits, and the full gate is green on the tree that review read.**
-Until then it is not pushed and not reported as done; the exceptions are parking
-an in-progress slice on a temporary branch during a wrap-up (Wrapping up, above)
-and handing a coordination branch between sessions or machines for checking
-(Pushing, above), neither of which lands on the default branch or counts as
-done.
+with a new pair. **A slice lands only when a review finds no more blockers and
+no more nits, and its gate (Gates and batches, below) is green on the tree that
+review read.** Until then it is not pushed and not reported as done; the
+exceptions are parking an in-progress slice on a temporary branch during a
+wrap-up (Wrapping up, above) and handing a coordination branch between sessions
+or machines for checking (Pushing, above), neither of which lands on the default
+branch or counts as done.
 
 - **The coder is a write sub-agent; the main session never writes the change
   itself**, except where no write sub-agent can be started (the last bullet).
@@ -1109,11 +1124,11 @@ done.
   diff, not your verdict on them, and name the failure modes that matter.
 - **The main session orchestrates.** It briefs both agents, passes findings
   between them (confirmed on the tree first, below), re-runs the verification
-  itself, runs the full gate, commits, pushes and watches CI. It also records
-  what the slice does not do (a deferred finding, a decision for the user, a
-  wrap-up's parked branch) as backlog items, in a commit of their own where the
-  backlog is tracked. A fix it spots itself goes to the coder like any review
-  finding, however small.
+  itself, sees each gate through, commits, pushes and watches CI. It also
+  records what the slice does not do (a deferred finding, a decision for the
+  user, a wrap-up's parked branch) as backlog items, in a commit of their own
+  where the backlog is tracked. A fix it spots itself goes to the coder like any
+  review finding, however small.
 - **Each slice gets a fresh coder and a fresh reviewer.** Start a new pair for
   every slice, brief each from the plan, the backlog and the tree, and keep that
   pair across the slice's review rounds only: the reviewer checks its own
@@ -1136,15 +1151,11 @@ done.
   reviewer with the evidence, and is closed when the reviewer agrees or the user
   decides; it is never dropped silently. One the user declines goes in the doc
   that owns the topic, as considered and declined.
-- **Every round, the coder runs a light gate** before the change goes back: the
-  formatter, plus the linter and the tests scoped to the packages the change
-  touches.
-- **The full gate runs on the final tree only, not every round**, before the
-  slice is pushed: what CI runs, as far as it runs on this machine — the
-  formatter check, the linter over the whole repo, the whole test suite, and any
-  docs build (the project's full formatter, linter and tests where there is no
-  CI). A failure there sends the change back into the loop, and the full gate
-  runs again on the tree that comes out of it.
+- **Every round, the coder runs the formatter, and the linter and tests of the
+  packages it touched**, before the change goes back.
+- **The main session runs the slice's gate on the final tree**, before it is
+  pushed. A failure there sends the change back into the loop, and the gate runs
+  again on the tree that comes out of it.
 - **Every round, the reviewer reads the whole change again**, not just the
   fixes: it checks that each earlier finding was fixed and looks for what the
   fixes broke.
@@ -1158,8 +1169,58 @@ done.
   not replaced. Reviewing its own diff is not the loop, so a read-only reviewer
   still reads it wherever one can be started.
 
-Report how it ended: that the last review found nothing, the full gate's result
-on that tree, and anything the user declined.
+Report how it ended: that the last review found nothing, which gate ran on that
+tree and its result, and anything the user declined.
+
+## Gates and batches
+
+**Every slice passes the light gate before it lands; the full gate runs once per
+batch**, on the commit of its last slice. A full gate after every slice holds up
+every agent on the machine.
+
+- **A batch is the slices planned together** (a plan, a feature). The session
+  that opens it owns it to the end, a red gate included. Between two full gates
+  there are at most about 10 slices or a day, so that a fault can still be
+  traced. **A change on its own is a batch of one:** it gets the full gate
+  before it lands. A commit that only touches docs or the backlog needs just the
+  checks that read those files, and can land while a batch is open, but not in
+  the middle of a cut (BCTP, above). A file that is itself deployed or loaded by
+  a program or an agent, such as a rules file or a prompt, is not docs here.
+- **The light gate:** the formatter, the linter for this platform, the tests of
+  the packages the slice touches and of those that depend on them, and the
+  repo's cheap whole-tree checks (scripts, source scanners, doc links), which
+  its AGENTS.md lists.
+- **The full gate:** everything CI runs, on every platform (the whole suite, the
+  linter over the whole repo, the docs build; the project's full formatter,
+  linter and tests where there is no CI), and what CI cannot run, such as GPU
+  suites and accuracy runs. For a batch, CI runs its part on the last slice's
+  commit, and only the rest runs locally. Where it is due before landing, run it
+  as far as this machine can, or in CI on a work branch.
+- **A batch is done only when its full gate is green.** Until then it is not
+  reported as done, no new batch starts, and nothing is tagged, released or
+  deployed from the default branch. The next slice does not wait for CI, but CI
+  that finishes red is fixed before another slice lands; writing and reviewing
+  go on.
+- **A slice's commits are consecutive and each one builds**, so that a late
+  failure can be bisected.
+- **One session lands the slices**; others hand it a branch and sha. The one
+  that conflicts most goes last, each is rebased, and what meets new code is
+  tested again.
+
+Some slices need more than the light gate before they land:
+
+- **The full gate:** a security fix, a dependency or toolchain update, and every
+  slice in a repo whose default branch is installed or deployed directly (its
+  README installs from git, or krypt pulls it), where each slice is a batch of
+  its own. A batch there may instead collect on a work branch and land once the
+  full gate is green on it.
+- **The part of the full gate that exercises it:** what the light gate cannot
+  judge, such as unsafe code, locking, build and CI files, or code for another
+  platform (its lint or CI job, or Miri).
+- **The tests that name the changed kernel or route, on one device:** a change
+  that can alter results (kernels, planning, maths, memory layout), since wrong
+  results pass unit tests. Never land two of these on the same path without a
+  full gate between them.
 
 ## Starting a Claude session
 
@@ -1446,17 +1507,18 @@ or test. Only the user switches it: on "low compute mode on" / "gaming mode on"
   with the item's file saying that it waits for normal mode, rather than
   starting it.
 
-**CI runs builds, lints, and tests.** A slice still needs a green full gate on
-its final tree before it lands; in low compute mode that is CI's run on a work
-branch, not a local one (between review rounds, the coder runs only light checks
-such as formatting). Push the reviewed slice to a temporary work branch of our
-own, watch CI for that exact sha, and once every job is green, fast-forward the
-default branch to it (`git push origin <sha>:<default>`) and delete the work
-branch; if the default branch moved meanwhile, rebase and let CI run again. A
-red run sends the slice back into the loop as a local failure would. Where CI
-does not run on branch pushes, or the repo has none, wait for `normal` mode
-(leave the slice in the backlog or parked on a temporary branch) unless the user
-explicitly asks to run it locally.
+**CI runs builds, lints, and tests.** In low compute mode CI's run on a work
+branch stands in for both gates (between review rounds, the coder runs only
+light checks such as formatting). A batch collects on one temporary work branch
+of our own: push each reviewed slice to it and watch CI for that exact sha. Once
+the last slice's commit is green on every job, fast-forward the default branch
+to it (`git push origin <sha>:<default>`) and delete the work branch; if the
+default branch moved meanwhile, rebase and let CI run again. What CI cannot run
+(GPU suites, accuracy runs) waits for `normal` mode, and the batch stays open
+until it has passed. A red run sends the slice back into the loop as a local
+failure would. Where CI does not run on branch pushes, or the repo has none,
+wait for `normal` mode (leave the slice in the backlog or parked on a temporary
+branch) unless the user explicitly asks to run it locally.
 
 **What `gatr` itself enforces on running or user-requested jobs.** Agents do not
 start local builds or other heavy work in `low-compute` mode, but `gatr job`
