@@ -1281,6 +1281,32 @@ then its slots out of `N`, at least one CPU, and the CPUs are not split. It and
 `gatr limit jobs off` (the default again) are the user's setting: don't change
 it unless asked.
 
+**Whenever possible, run small `gatr` jobs instead of one big one**, so that
+other agents get their turn to queue and run theirs. A job keeps its slot until
+its whole command ends, and waiters start in the order they queued: a full gate
+run as one job holds its slot for all of it, while the same gate as several jobs
+lets a waiting job or measurement in after each. This goes in the brief of every
+sub-agent that builds, lints or tests.
+
+- **One step, one job:** the linter, the build, the tests and the docs each get
+  their own `gatr job`, never one `bash -c 'a && b && c'` or a script that runs
+  them all. Start the next only when the last passed, where it depends on it.
+- **Cut a step that is long by itself** where the tool allows it without losing
+  coverage: tests by package (`-p <crate>`) or by shard
+  (`cargo nextest run --partition count:1/4`, jest's `--shard=1/4`), a fuzzer by
+  target with a time limit. The parts together must still run everything the
+  whole did: check that none is missing before calling it green.
+- **Run the parts one after another, not all at once.** Parts started together
+  take several slots and queue ahead of everyone who comes later, which is the
+  same problem again; builds that share a build directory also only wait on each
+  other's lock while each holds a slot.
+- **Split outside the wrapper.** A `gatr job` started inside another one takes
+  no turn of its own, so wrap each step, not the script that calls them.
+- **Don't cut finer than helps.** Parts of a few minutes are enough; a cut that
+  makes the tool rebuild or set up again each time costs everyone more.
+- **A measurement is not split:** its interleaved runs stay one `gatr perf`
+  command (below).
+
 On Windows `gatr` runs natively, with no Git Bash in between, but a job runs a
 program, not a shell line. A bare name is looked up on `PATH` in order, with
 each `PATHEXT` extension, and never in the working directory: a `.cmd` shim on
