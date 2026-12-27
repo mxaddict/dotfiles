@@ -110,8 +110,22 @@ jobs:
           brew tap kryptic-sh/tap || true
           brew info --json=v2 kryptic-sh/tap/tmxr || true
 
+      # A download server sometimes answers scoop with a 503 (too many
+      # connections), so then try again, waiting longer each time to let it
+      # recover. krypt skips what is installed already. Any other failure is
+      # reported at once.
       - name: Install the core group
-        run: krypt deps --config .krypt.toml --group core
+        run: |
+          for wait in 30 60 120 240 0; do
+            if krypt deps --config .krypt.toml --group core 2>&1 | tee deps.log; then
+              rm deps.log
+              exit 0
+            fi
+            grep -qE 'The remote server returned an error: \((429|5[0-9]{2})\)' deps.log || exit 1
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::a download server was busy; trying again in ${wait} s"
+            sleep "$wait"
+          done
 
       # Scoop apps like starship and python use env_add_path to update
       # HKCU\Environment\Path rather than shimming into ~\scoop\shims. GitHub
