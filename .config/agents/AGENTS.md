@@ -86,6 +86,26 @@ reported with the reason it was not.
 commit to it), never a `HEAD` captured before it: a commit made or pulled in
 between leaves you watching the run for different code.
 
+**A change that goes to several repos of one owner or organisation runs CI in
+one repo at a time**, on any branch: the default branch, a work branch or a pull
+request. The repos share the CI runners, so pushing to all of them at once makes
+every run wait. Prepare and review the commits together, then push one repo,
+wait until its CI has finished green, and only then push the next. A job that
+already failed the same way on the commit before the change does not hold up the
+row; one that was cancelled or never ran is not green. This goes before pushing
+each slice at once (above) and before not waiting for CI (Gates and batches,
+below). Start with a repo that would show a fault early, so that a mistake is
+fixed before it is everywhere.
+
+- Releases of several repos go one at a time too: each is published before the
+  next repo's cut is pushed, since a registry can also limit how fast one
+  account publishes.
+- A security fix is the exception: it goes to every affected repo without
+  waiting for the others' CI, each with its own full gate.
+- If the session ends partway, push nothing more that starts CI: park the
+  remaining commits on branches that run none, or report them as not pushed, and
+  list the repos still to do in the backlog.
+
 Pushing still follows the other rules: run the attribution check first, and
 tags, releases and PRs still wait until they are asked for.
 
