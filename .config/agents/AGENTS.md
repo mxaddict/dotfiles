@@ -1530,9 +1530,8 @@ A job that has to wait says what for, and starts in its turn; carry on with the
 work that is not heavy meanwhile. That wait can outlast a tool call's timeout,
 so give the call a long one or run it in the background. A job started in the
 background runs under `gatr` too, so it stays registered until it ends. gatr
-writes a job's entry before starting its command, so `gatr status` should list
-it at once, or in its queue while it still waits; on Windows that is unmeasured,
-and a job may not show there straight after it starts.
+writes a job's entry before starting its command, so `gatr status` lists it by
+the time the command runs, or in its queue while it still waits.
 
 The limits on medium and large jobs (`gatr limit`) are the user's setting: don't
 change them unless asked.
