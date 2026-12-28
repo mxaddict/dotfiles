@@ -356,10 +356,10 @@ if ($drift) {{ throw "sshd is still not set up: $($drift -join '; ')" }}
 '''] },
 ]
 
-# The claude, codex, opencode and agy (Antigravity) CLIs, each from its own
-# install script so it can update itself in userspace. A CLI already installed
-# is left to its own updater. Run by the agent-clis hooks in .krypt.toml on
-# `krypt setup` and `krypt update`.
+# The claude, codex, opencode, agy (Antigravity) and grok (xAI) CLIs, each from
+# its own install script so it can update itself in userspace. A CLI already
+# installed is left to its own updater. Run by the agent-clis hooks in
+# .krypt.toml on `krypt setup` and `krypt update`.
 #
 # claude and codex land in ~/.local/bin (codex as a symlink into its release,
 # editing a shell profile only when that dir is not on PATH). opencode's
@@ -375,10 +375,16 @@ if ($drift) {{ throw "sshd is still not set up: $($drift -join '; ')" }}
 # it. So it runs with HOME set to a throwaway dir (it stages its download there
 # too) and --dir naming the real ~/.local/bin: only the throwaway profiles are
 # edited, and the dir goes when the step ends.
+#
+# grok lands in ~/.local/bin via GROK_BIN_DIR (as a symlink to
+# ~/.grok/downloads/grok-<platform>, with installer = "internal" in
+# ~/.grok/config.toml for self-updates). Its install.sh edits the shell profile
+# matching basename "${SHELL:-}"; setting SHELL= skips all profile edits so the
+# krypt-managed fish config stays untouched.
 [[command]]
 group       = "system"
 name        = "agents"
-description = "Install the claude, codex, opencode and agy CLIs"
+description = "Install the claude, codex, opencode, agy and grok CLIs"
 platform    = ["linux", "macos"]
 steps = [
     { if = "!file_exists:${LOCAL_BIN}/claude", run = ["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"] },
@@ -392,6 +398,7 @@ trap 'rm -rf "$home"' EXIT
 curl -fsSL https://antigravity.google/cli/install.sh | HOME="$home" bash -s -- --dir "$1"
 test -x "$1/agy" || {{ echo "agy is not in $1" >&2; exit 1; }}
 ''', "agy-install", "${LOCAL_BIN}"] },
+    { if = "!file_exists:${LOCAL_BIN}/grok", run = ["bash", "-c", "curl -fsSL https://x.ai/cli/install.sh | SHELL= GROK_BIN_DIR=\"$HOME/.local/bin\" bash && test -x \"$HOME/.local/bin/grok\""] },
 ]
 
 # Windows: claude installs ~/.local/bin/claude.exe itself. codex's installer
@@ -405,7 +412,9 @@ test -x "$1/agy" || {{ echo "agy is not in $1" >&2; exit 1; }}
 # krypt-managed PowerShell profile; arguments cannot reach a script piped into
 # iex, so it runs as a scriptblock. That is dot-sourced: under `&` the script's
 # own cleanup misses its staged download and leaves it in %LOCALAPPDATA%.
-# opencode goes to ~/.opencode/bin as above.
+# grok installs directly into ~/.local/bin via $env:GROK_BIN_DIR (recording
+# installer = "internal" in ~/.grok/config.toml for self-updates) and does not
+# touch the PowerShell profile. opencode goes to ~/.opencode/bin as above.
 #
 # opencode's installer is a bash script; `bash` on PATH is the WSL launcher, so
 # it runs under Git's bash. opencode's self-update runs bare `bash` too, and so
@@ -414,12 +423,13 @@ test -x "$1/agy" || {{ echo "agy is not in $1" >&2; exit 1; }}
 [[command]]
 group       = "system"
 name        = "agents"
-description = "Install the claude, codex, opencode and agy CLIs"
+description = "Install the claude, codex, opencode, agy and grok CLIs"
 platform    = "windows"
 steps = [
     { if = "!file_exists:${LOCAL_BIN}/claude.exe", run = ["pwsh", "-NoProfile", "-Command", "irm https://claude.ai/install.ps1 | iex"] },
     { if = "!file_exists:${WIN_LOCALAPPDATA}/Programs/OpenAI/Codex/bin/codex.exe", run = ["pwsh", "-NoProfile", "-Command", "$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex"] },
     { if = "!file_exists:${WIN_LOCALAPPDATA}/agy/bin/agy.exe", run = ["pwsh", "-NoProfile", "-Command", ". ([scriptblock]::Create((irm https://antigravity.google/cli/install.ps1))) --skip-path --skip-aliases"] },
+    { if = "!file_exists:${LOCAL_BIN}/grok.exe", run = ["pwsh", "-NoProfile", "-Command", "$env:GROK_BIN_DIR = Join-Path $HOME '.local\\bin'; irm https://x.ai/cli/install.ps1 | iex"] },
     { run = ["pwsh", "-NoProfile", "-Command", '''
 $ErrorActionPreference = 'Stop'
 $shim = Join-Path (scoop prefix scoop) 'supporting\shims\kiennq\shim.exe'

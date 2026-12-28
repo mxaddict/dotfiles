@@ -1,6 +1,6 @@
 name: agents
 
-# Installs the claude, codex, opencode and agy CLIs with `krypt system agents`
+# Installs the claude, codex, opencode, agy and grok CLIs with `krypt system agents`
 # and smoke-tests each. Their install scripts change upstream independent of any
 # change here, so this runs weekly as well as on changes.
 on:

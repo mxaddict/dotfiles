@@ -45,8 +45,9 @@ scoop = [
     "tealdeer", "uutils-coreutils", "zoxide",
 ]
 
-# The claude, codex, opencode and agy CLIs are not packages here: `krypt system
-# agents` installs them with their own scripts, so they update themselves.
+# The claude, codex, opencode, agy and grok CLIs are not packages here:
+# `krypt system agents` installs them with their own scripts, so they update
+# themselves.
 [[deps]]
 group = "dev"
 pacman = [

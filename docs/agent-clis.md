@@ -1,9 +1,9 @@
 # Agent CLIs
 
-`krypt system agents` installs claude, codex, opencode and agy. The comments on
-its two variants in `.krypt/commands.toml` say where each CLI lands and why, and
-the `agents` workflow (`.github/scripts/test-agents.ps1`) checks the result on
-Linux, macOS and Windows. What that leaves out is in
+`krypt system agents` installs claude, codex, opencode, agy and grok. The
+comments on its two variants in `.krypt/commands.toml` say where each CLI lands
+and why, and the `agents` workflow (`.github/scripts/test-agents.ps1`) checks
+the result on Linux, macOS and Windows. What that leaves out is in
 [the backlog](backlog/ci-coverage-gaps.md).
 
 ## opencode

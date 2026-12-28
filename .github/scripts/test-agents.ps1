@@ -1,4 +1,4 @@
-# Installs the claude, codex, opencode and agy CLIs with `krypt system agents`
+# Installs the claude, codex, opencode, agy and grok CLIs with `krypt system agents`
 # into the real home and smoke-tests each: it sits where the command puts it,
 # runs, and is what the shell config on this OS resolves first on PATH. Also
 # checks that the installs leave the shell profile krypt deploys unchanged (the
@@ -16,11 +16,12 @@ $expected = [ordered]@{
     codex    = Join-Path $HOME ".local/bin/codex$exe"
     opencode = Join-Path $HOME ".opencode/bin/opencode$exe"
     agy      = Join-Path $HOME ".local/bin/agy$exe"
+    grok     = Join-Path $HOME ".local/bin/grok$exe"
 }
 
 # Steps a run skips once every CLI is installed: all of them on Linux and
 # macOS; on Windows the shims and opencode's installer run every time.
-$skippedWhenInstalled = @{ windows = 3; macos = 4; linux = 4 }[$os]
+$skippedWhenInstalled = @{ windows = 4; macos = 5; linux = 5 }[$os]
 
 # The profile as this OS's shell finds it, which is where krypt deploys it. An
 # installer that edits profiles may append only to ones that exist, so a
@@ -133,4 +134,4 @@ if ($failures.Count) {
     $failures | ForEach-Object { Write-Host "::error::$_" }
     throw "$($failures.Count) agent CLI check(s) failed on $os"
 }
-Write-Host "claude, codex, opencode and agy verified on $os"
+Write-Host "claude, codex, opencode, agy and grok verified on $os"
