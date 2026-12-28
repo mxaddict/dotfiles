@@ -69,6 +69,66 @@ if [[ "$before" != "$after" ]]; then
     diff <(echo "$before") <(echo "$after") || (($? == 1))
 fi
 
+# Verify auto-power-profile against mocked sysfs trees (desktop, device battery
+# only, AC online, battery low, battery high).
+app_tmp=$(mktemp -d)
+cat >"$app_tmp/powerprofilesctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$MOCK_LOG"
+EOF
+chmod +x "$app_tmp/powerprofilesctl"
+
+run_app_case() {
+    local name=$1 sysfs=$2 expected=$3
+    local log="$app_tmp/$name.log" stderr_file="$app_tmp/$name.err"
+    : >"$log"
+    if ! PATH="$app_tmp:$PATH" MOCK_LOG="$log" POWER_SUPPLY_DIR="$sysfs" \
+        /usr/bin/auto-power-profile 2>"$stderr_file"; then
+        failures+=("auto-power-profile ($name) exited non-zero")
+        return
+    fi
+    if [[ -s "$stderr_file" ]]; then
+        failures+=("auto-power-profile ($name) wrote to stderr: $(<"$stderr_file")")
+    fi
+    local got
+    got=$(<"$log")
+    if [[ "$got" != "$expected" ]]; then
+        failures+=("auto-power-profile ($name): expected '$expected', got '$got'")
+    fi
+}
+
+mkdir -p "$app_tmp/desktop"
+run_app_case desktop "$app_tmp/desktop" ""
+
+mkdir -p "$app_tmp/device-only/hidpp_battery_0"
+printf 'Battery\n' >"$app_tmp/device-only/hidpp_battery_0/type"
+printf 'Device\n' >"$app_tmp/device-only/hidpp_battery_0/scope"
+printf '10\n' >"$app_tmp/device-only/hidpp_battery_0/capacity"
+run_app_case device-only "$app_tmp/device-only" ""
+
+mkdir -p "$app_tmp/ac-online/BAT1" "$app_tmp/ac-online/ADP1"
+printf 'Battery\n' >"$app_tmp/ac-online/BAT1/type"
+printf '15\n' >"$app_tmp/ac-online/BAT1/capacity"
+printf 'Mains\n' >"$app_tmp/ac-online/ADP1/type"
+printf '1\n' >"$app_tmp/ac-online/ADP1/online"
+run_app_case ac-online "$app_tmp/ac-online" "set performance"
+
+mkdir -p "$app_tmp/bat-low/BAT1" "$app_tmp/bat-low/ADP1"
+printf 'Battery\n' >"$app_tmp/bat-low/BAT1/type"
+printf '20\n' >"$app_tmp/bat-low/BAT1/capacity"
+printf 'Mains\n' >"$app_tmp/bat-low/ADP1/type"
+printf '0\n' >"$app_tmp/bat-low/ADP1/online"
+run_app_case bat-low "$app_tmp/bat-low" "set power-saver"
+
+mkdir -p "$app_tmp/bat-high/BAT1" "$app_tmp/bat-high/ADP1"
+printf 'Battery\n' >"$app_tmp/bat-high/BAT1/type"
+printf '80\n' >"$app_tmp/bat-high/BAT1/capacity"
+printf 'Mains\n' >"$app_tmp/bat-high/ADP1/type"
+printf '0\n' >"$app_tmp/bat-high/ADP1/online"
+run_app_case bat-high "$app_tmp/bat-high" "set balanced"
+
+rm -rf "$app_tmp"
+
 if ((${#failures[@]})); then
     printf '::error::%s\n' "${failures[@]}"
     exit 1

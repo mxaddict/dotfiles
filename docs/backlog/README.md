@@ -34,7 +34,6 @@ deletes its file and its line.
 
 ## Commands, packages and root configs
 
-- [`auto-power-profile` assumes a laptop](auto-power-profile-desktop.md)
 - [`cargo:` entries fail on a fresh apt or dnf machine](cargo-entries-first-run.md)
 - [Add `cargo:pikr` and `cargo:krypt-cli` for apt and dnf](cargo-pikr-krypt.md)
 - [`system nproc` prints nothing and `system clearkeys` cannot prompt](command-output-lost.md)

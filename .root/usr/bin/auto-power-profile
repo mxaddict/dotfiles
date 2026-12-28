@@ -1,12 +1,59 @@
 #!/usr/bin/env bash
 # vi: ft=bash
+set -euo pipefail
 
-CAP=$(cat /sys/class/power_supply/BAT0/capacity)
-ON_AC=$(cat /sys/class/power_supply/AC/online)
+POWER_SUPPLY_DIR="${POWER_SUPPLY_DIR:-/sys/class/power_supply}"
 
-if [ "$ON_AC" -eq 1 ]; then
+[[ -d "$POWER_SUPPLY_DIR" ]] || exit 0
+
+shopt -s nullglob
+
+on_ac=0
+cap_sum=0
+cap_count=0
+has_battery=0
+
+for supply in "$POWER_SUPPLY_DIR"/*; do
+    [[ -d "$supply" && -r "$supply/type" ]] || continue
+    type=""
+    read -r type 2>/dev/null <"$supply/type" || [[ -n "$type" ]] || continue
+
+    case "$type" in
+        Battery)
+            if [[ -r "$supply/scope" ]]; then
+                scope=""
+                read -r scope 2>/dev/null <"$supply/scope" || true
+                [[ "$scope" == "Device" ]] && continue
+            fi
+            has_battery=1
+            if [[ -r "$supply/capacity" ]]; then
+                cap=""
+                read -r cap 2>/dev/null <"$supply/capacity" || true
+                if [[ "$cap" =~ ^[0-9]+$ ]]; then
+                    cap_sum=$((cap_sum + 10#$cap))
+                    cap_count=$((cap_count + 1))
+                fi
+            fi
+            ;;
+        Mains)
+            if [[ -r "$supply/online" ]]; then
+                online=""
+                read -r online 2>/dev/null <"$supply/online" || true
+                if [[ "$online" == "1" ]]; then
+                    on_ac=1
+                fi
+            fi
+            ;;
+    esac
+done
+
+((has_battery)) || exit 0
+
+if ((on_ac)); then
     powerprofilesctl set performance
-elif [ "$CAP" -le 30 ]; then
+elif ((cap_count == 0)); then
+    exit 0
+elif ((cap_sum / cap_count <= 30)); then
     powerprofilesctl set power-saver
 else
     powerprofilesctl set balanced
