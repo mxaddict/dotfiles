@@ -43,11 +43,11 @@ jobs:
             return 1
           }
           fail=0
-          for f in .local/bin/.* .local/bin/*; do
+          for f in .local/bin/.* .local/bin/* .github/scripts/*.sh .root/usr/bin/auto-power-profile; do
             [ -f "$f" ] || continue
             [ -x "$f" ] || continue
             is_skipped "$f" && { echo "== skip (upstream) $f =="; continue; }
-            head -n1 "$f" | grep -qE '^#!.*(bash|sh)\b' || continue
+            head -n1 "$f" | grep -qE '^#!.*\b(bash|sh)\b' || continue
             echo "== shellcheck $f =="
             shellcheck -x "$f" || fail=1
           done

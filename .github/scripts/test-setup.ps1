@@ -48,6 +48,7 @@ function Assert-Absent([string]$Destination) {
     }
 }
 
+$passed = $false
 Push-Location $repo
 try {
     Invoke-Krypt validate .krypt.toml
@@ -285,12 +286,12 @@ exit $failed
             $sourceFailures = @{}
             foreach ($line in Get-Content -LiteralPath $fishStderr) {
                 "fish stderr: $line"
-                # A `source` of a file that is not there fails without naming
-                # this config, and it is not a load failure: the config loaded,
-                # so its lines after the failed `source` ran. Sourcing the same
-                # missing file again repeats the line, so key the failure on the
-                # file it names and report each one once.
-                if ($line -match 'Error encountered while sourcing file') {
+                # A `source` of a missing file or a directory fails without
+                # naming this config, and it is not a load failure: the config
+                # loaded, so its lines after the failed `source` ran. Sourcing
+                # the same path again repeats the line, so key the failure on
+                # the path it names and report each one once.
+                if ($line -match 'Error encountered while sourcing file|source: Error while reading file') {
                     $sourceFile = if ($line -match "'([^']*)'") { $Matches[1] } else { $line }
                     if (-not $sourceFailures.ContainsKey($sourceFile)) {
                         $sourceFailures[$sourceFile] = $true
@@ -330,8 +331,14 @@ exit $failed
             }
         }
     }
+    $passed = ($failures.Count -eq 0)
 } finally {
     Pop-Location
+    if ($passed) {
+        Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction Ignore
+    } else {
+        Write-Host "sandbox preserved for inspection: $sandbox"
+    }
 }
 
 if ($failures.Count) {
