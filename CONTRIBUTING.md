@@ -4,23 +4,10 @@ Thanks for poking around. A few conventions if you want to fork or send a PR.
 
 ## Commit style
 
-This repo uses **quote-of-the-day commit subjects** as an intentional aesthetic
-choice — `git log` reads like a wall of programming wisdom, not change history.
-The diff is the source of truth.
-
-```
-git log --oneline -5
-c9412c2 Programmer: A machine that turns coffee into code. - Anon
-4672ddc Given enough eyeballs, all bugs are shallow. - Linus Torvalds
-1732ba8 'why no work', bro I haven't hacked your pc to get live feeds yet - Vaxry
-```
-
-This is **only** the convention for `.files` itself. Any other repo I touch (and
-any sane project) uses
-[Conventional Commits](https://www.conventionalcommits.org/).
-
-If you fork this repo for your own dotfiles, feel free to change the convention
-— there's nothing load-bearing about it.
+This repo uses [Conventional Commits](https://www.conventionalcommits.org/)
+(`type(scope): summary`, with an optional scope — e.g. `feat`, `fix`, `docs`,
+`refactor`, `chore`, `ci`). Keep subjects concise (target 50 characters, max
+72).
 
 ## Naming convention
 
@@ -53,9 +40,11 @@ krypt validate
 clang-format -i <file>
 ```
 
-CI runs `shellcheck`, `prettier --check`, `stylua --check`, `krypt validate`,
-`actionlint` on the workflows, and JSON/TOML validation on every push and PR
-(see `.github/workflows/lint.yml`).
+CI runs `shellcheck`, `prettier --check`, `stylua --check`, `actionlint` on the
+workflows, JSON/TOML validation, and syntax/lint checks for git config, fish,
+Python, and PowerShell on every push and PR (see `.github/workflows/lint.yml`).
+`krypt validate` runs in `.github/workflows/setup.yml` via
+`.github/scripts/test-setup.ps1` across Linux, macOS, and Windows.
 
 ## Adding a new app config
 
@@ -105,7 +94,7 @@ To add a new templated file:
    ```toml
    [prompts.foo]
    heading = "Foo configuration"
-   writer  = "template"
+   writer  = "generic_template"
    src     = ".config/foo/bar.template.conf"
    dst     = "${XDG_CONFIG}/foo/bar.conf"
 
@@ -137,10 +126,15 @@ steps = [
 ]
 ```
 
-Then `krypt validate` and (optionally) wire a Hyprland bind:
+Then `krypt validate` and (optionally) wire a Hyprland bind in
+`.config/hypr/hyprland.lua`:
 
-```
-bind = $mod shift, s, exec, krypt menu screenshot
+```lua
+hl.bind(
+  mod .. " + SHIFT + S",
+  hl.dsp.exec_cmd("krypt menu screenshot"),
+  { description = "Grimblast region picker" }
+)
 ```
 
 Args after `--` forward as `{0}`..`{9}` into steps — see `menu/autofill` for an
@@ -165,8 +159,10 @@ AND.
 
 ## Not in scope
 
-- Distros other than Arch as the primary target. PRs filling in `apt` / `dnf` /
-  `brew` arrays in `.krypt/deps.toml` are welcome but won't be tested.
+- Distros other than Arch as the primary target. PRs updating `apt`, `dnf`, and
+  `brew` entries in `.krypt/deps.toml` are welcome —
+  `.github/workflows/deps.yml` resolves every entry on those systems and
+  installs the `core` group, though the other groups are not installed in CI.
 - X11 support.
 
 ## Reporting issues

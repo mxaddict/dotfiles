@@ -196,6 +196,6 @@ brew = [
 scoop = [
     "kryptic-sh/buffr", "kryptic-sh/gatr", "kryptic-sh/gpur", "kryptic-sh/hjkl",
     "kryptic-sh/hrdr", "kryptic-sh/hudr", "kryptic-sh/krypt", "kryptic-sh/lyr",
-    "kryptic-sh/pikr", "kryptic-sh/tmxr", "cargo:sqeel",
+    "kryptic-sh/pikr", "kryptic-sh/sqeel", "kryptic-sh/tmxr",
 ]
 scoop_buckets = { kryptic-sh = "https://github.com/kryptic-sh/scoop-bucket" }

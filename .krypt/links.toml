@@ -159,8 +159,9 @@ src_glob = ".config/nwg-look/**/*"
 dst = "${XDG_CONFIG}/nwg-look/"
 platform = "linux"
 
-# paru reads ~/.config/paru/paru.conf on top of /etc/paru.conf, which it owns
-# as a package file; keeping our options here leaves that copy alone.
+# paru reads ~/.config/paru/paru.conf instead of /etc/paru.conf, which it owns
+# as a package file; our paru.conf includes /etc/paru.conf and adds our options
+# so that copy stays untouched.
 [[link]]
 src_glob = ".config/paru/**/*"
 dst = "${XDG_CONFIG}/paru/"
