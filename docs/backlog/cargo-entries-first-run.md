@@ -4,13 +4,21 @@
 
 `cargo:` entries build with `cargo`, which Debian's and Fedora's `rustup`
 packages leave without a default toolchain until `rustup default stable` runs.
-The `rustup-default-stable` hook runs on `krypt update` only, never on
-`krypt setup` or a manual `krypt deps`. So on a fresh apt or dnf machine the
-`kryptic-deps` post-setup hook (`cargo:gpur`, `cargo:hjkl`, …) should fail until
-the first `krypt update`, whose `kryptic-deps` hook runs after
-`rustup-default-stable`. The `cargo:` entries in `core` and `apps` on dnf need
-the same toolchain.
+`rustup-default-stable` now runs on both `post-setup` and `post-update` before
+`kryptic-deps`, so `krypt setup` sets the default toolchain when `rustup` is
+already installed.
 
-Unverified: no apt or dnf machine has run either hook. The same first run on
-Windows is a coverage gap in krypt's own backlog (`kryptic-sh/krypt`,
-`docs/backlog/package-managers-untested.md`).
+What still fails on a fresh apt or dnf machine:
+
+- **Manual `krypt deps` runs no hooks** (`krypt` only has `post-setup` and
+  `post-update` phases, with no pre-deps or per-group hook). On dnf, `core`
+  (`cargo:starship`, `cargo:tealdeer`) is declared before `dev` (`rustup`), and
+  even after `dev` installs `rustup`, `krypt deps` never runs
+  `rustup default stable` before `apps` (`cargo:dysk`) or `kryptic`.
+- **`krypt setup` before `dev`:** `rustup-default-stable` is gated on
+  `command_exists:rustup`, so if `krypt setup` runs before `dev` installs
+  `rustup`, `kryptic-deps` still has no `cargo`.
+
+Unverified: no apt or dnf machine has run the `post-setup` or `post-update`
+hooks. The same first run on Windows is a coverage gap in krypt's own backlog
+(`kryptic-sh/krypt`, `docs/backlog/package-managers-untested.md`).

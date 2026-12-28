@@ -282,7 +282,15 @@ if             = "command_exists:hyprctl"
 run            = ["hyprctl", "reload"]
 ignore_failure = true
 
-# Set rustup default toolchain to stable after deps install rustup package.
+# Set rustup default toolchain to stable after deps install the rustup package,
+# before kryptic-deps builds its `cargo:` entries on `krypt setup` or
+# `krypt update`.
+[[hook]]
+name = "rustup-default-stable"
+when = "post-setup"
+if   = "command_exists:rustup"
+run  = ["rustup", "default", "stable"]
+
 [[hook]]
 name           = "rustup-default-stable"
 when           = "post-update"
