@@ -13,14 +13,6 @@ if [[ ! -f /etc/arch-release ]]; then
     exit 1
 fi
 
-# linux.preset builds a UKI into /boot/EFI/Linux and drops the separate
-# initramfs, so the machine must boot UKIs from an ESP mounted at /boot
-# (systemd-boot finds them there). Check before anything is changed.
-if [[ ! -d /boot/EFI ]]; then
-    echo "error: /boot/EFI does not exist; linux.preset needs the ESP mounted at /boot" >&2
-    exit 1
-fi
-
 if [[ ! -d "$SRC" ]]; then
     echo "error: $SRC does not exist" >&2
     exit 1
@@ -29,6 +21,16 @@ fi
 if [[ $EUID -ne 0 ]]; then
     echo "This script requires root. Elevating with sudo..."
     exec sudo "$0" "$SRC"
+fi
+
+# linux.preset builds a UKI into /boot/EFI/Linux and drops the separate
+# initramfs, so the machine must boot UKIs from an ESP mounted at /boot
+# (systemd-boot finds them there). Checked after elevation because an ESP
+# mounted with dmask=0077 is 0700 root:root and unreadable before sudo,
+# and before anything is changed.
+if [[ ! -d /boot/EFI ]]; then
+    echo "error: /boot/EFI does not exist; linux.preset needs the ESP mounted at /boot" >&2
+    exit 1
 fi
 
 changed=()
