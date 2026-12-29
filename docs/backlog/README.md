@@ -35,7 +35,6 @@ deletes its file and its line.
 ## Commands, packages and root configs
 
 - [`cargo:` entries fail on a fresh apt or dnf machine](cargo-entries-first-run.md)
-- [Add `cargo:pikr` and `cargo:krypt-cli` for apt and dnf](cargo-pikr-krypt.md)
 - [`system nproc` prints nothing and `system clearkeys` cannot prompt](command-output-lost.md)
 
 ## Agent tools

@@ -164,8 +164,7 @@ scoop = ["duf", "extras/firefox", "extras/thunderbird"]
 # kryptic-sh Homebrew tap and Windows the kryptic-sh scoop bucket. Other systems
 # build the ones published on crates.io with cargo, which needs a default Rust
 # toolchain (the dev group's rustup). buffr, inbx and hodl have no usable crate
-# (docs/backlog/linux-packages.md); pikr and krypt-cli are on crates.io but not
-# listed yet (docs/backlog/cargo-pikr-krypt.md).
+# (docs/backlog/linux-packages.md).
 [[deps]]
 group = "kryptic"
 # lyr and pikr render with Vulkan. Their packages bring the loader but no
@@ -181,11 +180,13 @@ pacman = [
 ]
 apt = [
     "cargo:gatr", "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr",
-    "cargo:lyr-bin", "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
+    "cargo:krypt-cli", "cargo:lyr-bin", "cargo:pikr", "cargo:sqeel",
+    "cargo:tmxr-cli", "mesa-vulkan-drivers",
 ]
 dnf = [
     "cargo:gatr", "cargo:gpur", "cargo:hjkl", "cargo:hrdr", "cargo:hudr",
-    "cargo:lyr-bin", "cargo:sqeel", "cargo:tmxr-cli", "mesa-vulkan-drivers",
+    "cargo:krypt-cli", "cargo:lyr-bin", "cargo:pikr", "cargo:sqeel",
+    "cargo:tmxr-cli", "mesa-vulkan-drivers",
 ]
 brew = [
     "kryptic-sh/tap/buffr", "kryptic-sh/tap/gatr",

@@ -14,9 +14,6 @@ scoop manifest to name:
 - **scoop:** `inbx` and `hodl`, which `kryptic-sh/scoop-bucket` does not carry
   (bucket listing, 2026-12-24).
 
-`pikr` and `krypt` are on crates.io, so they need
-[only an entry](cargo-pikr-krypt.md).
-
 Options:
 
 - (a) A kryptic-sh apt and rpm repository. It serves buffr, and inbx and hodl
