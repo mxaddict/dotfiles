@@ -15,8 +15,9 @@
 
 ## What is not managed
 
-- **`.agents/`** is untracked: it is an install target for agent skills
-  (`find-skills`).
+- **`.agents/`** is untracked in the repo root; shared agent skills deploy from
+  `.config/agents/skills/` into `~/.agents/skills/` (alongside third-party
+  skills like `find-skills`), `~/.claude/skills/`, and `~/.claude-work/skills/`.
 - **`~/.config/nushell`** is not a config here: it held only nushell's
   `history.txt`, so there was nothing to adopt.
 - **Repo-meta** (`docs`, `.krypt*`, `.gitignore`) is deliberately not deployed.

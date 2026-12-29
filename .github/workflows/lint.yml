@@ -106,6 +106,17 @@ jobs:
             python3 -c "import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))" "$f" || fail=1
           done < <(git ls-files '*.toml')
           exit "$fail"
+      - name: Check AGENTS.md size
+        run: |
+          file=".config/agents/AGENTS.md"
+          max=20480
+          [ -f "$file" ] || { echo "::error::$file is missing"; exit 1; }
+          size=$(wc -c < "$file" | tr -d '[:space:]')
+          echo "$file: $size / $max bytes"
+          if [ "$size" -gt "$max" ]; then
+            echo "::error::$file is $size bytes (limit: $max). Move long procedures into .config/agents/skills/ or reference material into .config/agents/docs/."
+            exit 1
+          fi
 
   git-config:
     name: git config

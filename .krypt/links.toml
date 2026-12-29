@@ -243,6 +243,24 @@ dst = "${HOME}/.codex/AGENTS.md"
 src = ".config/agents/AGENTS.md"
 dst = "${HOME}/.gemini/config/AGENTS.md"
 
+# Shared agent skills, deployed to every harness that reads them.
+[[link]]
+src_glob = ".config/agents/skills/**/*"
+dst = "${HOME}/.agents/skills/"
+
+[[link]]
+src_glob = ".config/agents/skills/**/*"
+dst = "${HOME}/.claude/skills/"
+
+[[link]]
+src_glob = ".config/agents/skills/**/*"
+dst = "${HOME}/.claude-work/skills/"
+
+# Shared agent topic docs referenced by AGENTS.md.
+[[link]]
+src_glob = ".config/agents/docs/**/*"
+dst = "${HOME}/.config/agents/docs/"
+
 # Global rules for Antigravity, deployed alongside AGENTS.md.
 [[link]]
 src_glob = ".gemini/config/rules/**/*"

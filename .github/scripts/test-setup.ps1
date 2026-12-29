@@ -78,6 +78,9 @@ try {
         Assert-Absent '.config/alacritty/alacritty.toml'
     }
     Assert-Deployed '.config/opencode/AGENTS.md' '.config/agents/AGENTS.md'
+    Assert-Deployed '.agents/skills/release/SKILL.md' '.config/agents/skills/release/SKILL.md'
+    Assert-Deployed '.claude/skills/release/SKILL.md' '.config/agents/skills/release/SKILL.md'
+    Assert-Deployed '.config/agents/docs/gatr.md' '.config/agents/docs/gatr.md'
     Assert-Deployed '.local/bin/md2adf' '.local/bin/md2adf'
     if (-not (Test-Path (Join-Path $sandbox '.gitconfig.local'))) { $failures.Add('missing: .gitconfig.local') }
 
