@@ -23,7 +23,6 @@ deletes its file and its line.
 
 ## CI
 
-- [CI's lint and setup checks have gaps](ci-check-gaps.md)
 - [CI installs only `core` and runs no krypt hook](ci-coverage-gaps.md)
 
 ## Windows

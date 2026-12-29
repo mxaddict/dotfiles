@@ -320,18 +320,26 @@ jobs:
       - name: Analyze PowerShell scripts
         run: |
           $ErrorActionPreference = 'Stop'
-          # Prove the analyzer reports at this severity before trusting a
-          # clean result: a script with a syntax error must be flagged.
+          # Prove the analyzer reports at both Error and Warning severities
+          # before trusting a clean result.
           $probe = Join-Path $env:RUNNER_TEMP 'probe.ps1'
           Set-Content -LiteralPath $probe -Value 'function Broken {'
           if (-not (Invoke-ScriptAnalyzer -Path $probe -Severity ParseError, Error)) {
             throw 'PSScriptAnalyzer flagged nothing in a script with a syntax error'
           }
 
+          # CI scripts intentionally use Write-Host for status output; PowerShell
+          # 7+ and .editorconfig use UTF-8 without BOM.
+          $exclude = @('PSAvoidUsingWriteHost', 'PSUseBOMForUnicodeEncodedFile')
+          Set-Content -LiteralPath $probe -Value 'function Get-Things {}'
+          if (-not (Invoke-ScriptAnalyzer -Path $probe -Severity Warning -ExcludeRule $exclude)) {
+            throw 'PSScriptAnalyzer flagged nothing in a script with a Warning-level finding'
+          }
+
           $files = @(git ls-files '*.ps1')
           if ($files.Count -eq 0) { throw 'no .ps1 files found' }
           $findings = @($files | ForEach-Object {
-            Invoke-ScriptAnalyzer -Path $_ -Severity ParseError, Error
+            Invoke-ScriptAnalyzer -Path $_ -Severity ParseError, Error, Warning -ExcludeRule $exclude
           })
           $findings | Format-Table -AutoSize ScriptName, Line, RuleName, Message | Out-String -Width 200
           Write-Host "analyzed $($files.Count) files, $($findings.Count) findings"

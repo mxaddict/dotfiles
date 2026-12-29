@@ -50,7 +50,7 @@ $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIde
     [Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($elevated -and (Test-Path -LiteralPath (Join-Path $scoopRoot 'shims'))) {
     $scoopVersions = @{}
-    function Set-ScoopVersionPath([string]$Text) {
+    function Resolve-ScoopVersionPath([string]$Text) {
         $Text -replace '(?i)([\\/]apps[\\/]([^\\/";]+)[\\/])current(?=[\\/";]|$)', {
             $app = $_.Groups[2].Value
             if (-not $scoopVersions.ContainsKey($app)) {
@@ -62,7 +62,7 @@ if ($elevated -and (Test-Path -LiteralPath (Join-Path $scoopRoot 'shims'))) {
     }
 
     foreach ($var in Get-ChildItem Env:) {
-        $pinned = Set-ScoopVersionPath $var.Value
+        $pinned = Resolve-ScoopVersionPath $var.Value
         if ($pinned -ne $var.Value) { Set-Item -LiteralPath "Env:$($var.Name)" -Value $pinned }
     }
 
@@ -75,7 +75,7 @@ if ($elevated -and (Test-Path -LiteralPath (Join-Path $scoopRoot 'shims'))) {
         if ($src.Extension -eq '.exe') {
             if (-not (Test-Path -LiteralPath $dst)) { New-Item -ItemType HardLink -Path $dst -Target $src.FullName | Out-Null }
         } else {
-            $text = Set-ScoopVersionPath ([IO.File]::ReadAllText($src.FullName))
+            $text = Resolve-ScoopVersionPath ([IO.File]::ReadAllText($src.FullName))
             if (-not (Test-Path -LiteralPath $dst) -or [IO.File]::ReadAllText($dst) -ne $text) {
                 [IO.File]::WriteAllText($dst, $text)
             }
@@ -85,7 +85,7 @@ if ($elevated -and (Test-Path -LiteralPath (Join-Path $scoopRoot 'shims'))) {
     Get-ChildItem -LiteralPath $pinnedShims -File | Where-Object Name -notin $sources.Name | Remove-Item
     $env:PATH = ($env:PATH -split ';' | ForEach-Object { if ($_.TrimEnd('\') -eq $shims) { $pinnedShims } else { $_ } }) -join ';'
 
-    Remove-Item Function:Set-ScoopVersionPath
+    Remove-Item Function:Resolve-ScoopVersionPath
     Remove-Variable scoopVersions, var, pinned, shims, pinnedShims, sources, src, dst, text -ErrorAction Ignore
 }
 Remove-Variable scoopRoot, elevated
@@ -514,20 +514,35 @@ if ($env:TERM -eq 'tmux-256color') {
     $env:TERM = 'xterm-256color'
 }
 
+function Invoke-ShellInit {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute(
+        'PSAvoidUsingInvokeExpression',
+        '',
+        Justification = 'Evaluates trusted shell init scripts from starship, fnm, and zoxide'
+    )]
+    param([string[]]$Script)
+    if ($Script) {
+        Invoke-Expression ($Script -join [Environment]::NewLine)
+    }
+}
+
 # Load starship prompt (skip under TERM=dumb, such as agent tool shells, where
 # starship prints an error on every command)
 if ((Test-Command starship) -and $env:TERM -ne 'dumb') {
-    Invoke-Expression (& starship init powershell)
+    . Invoke-ShellInit (& starship init powershell)
 }
 
 # FNM setup env
 if (Test-Command fnm) {
-    fnm env --shell powershell | Out-String | Invoke-Expression
+    . Invoke-ShellInit (fnm env --shell powershell | Out-String)
 }
 
 # Load zoxide. It records directories from a hook in the `prompt` function, so
 # it must come after anything that redefines `prompt` (starship does), or the
 # hook is dropped and the database never fills.
 if (Test-Command zoxide) {
-    Invoke-Expression (& { (zoxide init powershell --cmd cd | Out-String) })
+    . Invoke-ShellInit (& { (zoxide init powershell --cmd cd | Out-String) })
 }
+
+Remove-Item Function:Invoke-ShellInit
+Remove-Variable Script -ErrorAction Ignore

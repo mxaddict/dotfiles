@@ -65,5 +65,4 @@ example that `~/.gitconfig.local` parses with `git config --file`.
 
 In the backlog, with their reasons: running `krypt update` and its post-update
 hooks in CI and installing every deps group
-([CI coverage](../backlog/ci-coverage-gaps.md)), and PSScriptAnalyzer warnings
-([check gaps](../backlog/ci-check-gaps.md)).
+([CI coverage](../backlog/ci-coverage-gaps.md)).

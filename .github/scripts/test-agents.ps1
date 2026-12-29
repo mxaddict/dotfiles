@@ -34,7 +34,7 @@ if ($os -eq 'windows') {
     $profilePath = Join-Path ($env:XDG_CONFIG_HOME ?? (Join-Path $HOME '.config')) 'fish/config.fish'
 }
 
-function Invoke-Agents {
+function Invoke-AgentInstall {
     $report = & krypt system agents 2>&1 | ForEach-Object { "$_" }
     $report | Write-Host
     if ($LASTEXITCODE -ne 0) { throw "krypt system agents exited with $LASTEXITCODE" }
@@ -51,10 +51,10 @@ try {
     }
     $profileHash = (Get-FileHash -LiteralPath $profilePath).Hash
 
-    Invoke-Agents | Out-Null
+    Invoke-AgentInstall | Out-Null
 
     # A second run must leave every installed CLI to its own updater.
-    $second = Invoke-Agents
+    $second = Invoke-AgentInstall
     $skipped = $second | Select-String -Pattern '\((\d+) skipped' | Select-Object -First 1
     $count = if ($skipped) { [int]$skipped.Matches[0].Groups[1].Value } else { -1 }
     if ($count -ne $skippedWhenInstalled) {
