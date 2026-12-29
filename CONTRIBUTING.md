@@ -42,9 +42,12 @@ clang-format -i <file>
 
 CI runs `shellcheck`, `prettier --check`, `stylua --check`, `actionlint` on the
 workflows, JSON/TOML validation, and syntax/lint checks for git config, fish,
-Python, and PowerShell on every push and PR (see `.github/workflows/lint.yml`).
-`krypt validate` runs in `.github/workflows/setup.yml` via
-`.github/scripts/test-setup.ps1` across Linux, macOS, and Windows.
+Python, and PowerShell on every push and PR (see `.github/workflows/ci.yml`).
+Heavier cross-platform and container checks (`setup`, `hypr`, `root`, `deps`,
+`agents`, `session`) are scoped to changed files by
+`.github/scripts/ci-scope.py`, with a full weekly sweep. `krypt validate` runs
+in the `setup` job via `.github/scripts/test-setup.ps1` across Linux, macOS, and
+Windows.
 
 ## Adding a new app config
 
@@ -160,9 +163,9 @@ AND.
 ## Not in scope
 
 - Distros other than Arch as the primary target. PRs updating `apt`, `dnf`, and
-  `brew` entries in `.krypt/deps.toml` are welcome —
-  `.github/workflows/deps.yml` resolves every entry on those systems and
-  installs the `core` group, though the other groups are not installed in CI.
+  `brew` entries in `.krypt/deps.toml` are welcome — the `deps` job in
+  `.github/workflows/ci.yml` resolves every entry on those systems and installs
+  the `core` group, though the other groups are not installed in CI.
 - X11 support.
 
 ## Reporting issues

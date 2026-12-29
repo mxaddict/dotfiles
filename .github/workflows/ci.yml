@@ -1,0 +1,840 @@
+name: CI
+
+# Unified CI workflow: fast lint jobs always run; heavier cross-platform and
+# container checks (`setup`, `hypr`, `root`, `deps`, `agents`, `session`) are
+# scoped to the files a push or pull request changes by
+# `.github/scripts/ci-scope.py`. A weekly schedule and manual dispatches run
+# everything to catch upstream drift in packages, agent CLI installers, krypt,
+# and tmxr.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+# A newer push to a branch or a pull request replaces its older run. Every other
+# run, scheduled or manual, gets a group of its own (run ids are far above any PR
+# number), so nothing cancels it. pr-closed.yml repeats this group for a pull
+# request.
+# Re-running a push's run by hand counts as a manual run.
+concurrency:
+  group: >-
+    ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.number || (github.event_name == 'push' &&
+    github.ref_type == 'branch' && github.run_attempt == 1 && github.ref) ||
+    github.run_id }}
+  cancel-in-progress: >-
+    ${{ github.event_name == 'pull_request' || (github.event_name == 'push' &&
+    github.ref_type == 'branch' && github.run_attempt == 1) }}
+
+jobs:
+  # Chooses which heavy jobs this run needs from its changed files. Lint jobs
+  # always run in parallel without waiting for this job.
+  changes:
+    name: choose jobs
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Pull requests need HEAD and its first parent (base); pushes fetch
+          # full history so `before..HEAD` resolves across multi-commit pushes.
+          fetch-depth: >-
+            ${{ github.event_name == 'pull_request' && 2 || (github.event_name
+            != 'push' && 1 || 0) }}
+
+      - name: Self-test ci-scope.py
+        run: python3 .github/scripts/ci-scope.py --self-test
+
+      # --no-renames: a move lists both the old and new paths, so moving a file
+      # out of a watched directory still selects that directory's jobs.
+      - id: scope
+        name: Select jobs
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            outputs=$(python3 .github/scripts/ci-scope.py --all "a $GITHUB_EVENT_NAME run checks everything")
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            outputs=$(git diff --no-renames --name-only HEAD^1 HEAD | python3 .github/scripts/ci-scope.py)
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              outputs=$(python3 .github/scripts/ci-scope.py --all "push base $BEFORE is unavailable")
+            else
+              outputs=$(git diff --no-renames --name-only "$BEFORE" HEAD | python3 .github/scripts/ci-scope.py)
+            fi
+          else
+            outputs=$(python3 .github/scripts/ci-scope.py --all "a $GITHUB_EVENT_NAME run checks everything")
+          fi
+          echo "$outputs" | tee -a "$GITHUB_OUTPUT"
+
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: Run shellcheck
+        run: |
+          shopt -s nullglob
+          # Third-party scripts we ship as-is — don't lint upstream.
+          skip=(".local/bin/grimblast")
+          is_skipped() {
+            local f="$1"
+            for s in "${skip[@]}"; do [ "$f" = "$s" ] && return 0; done
+            return 1
+          }
+          fail=0
+          for f in .local/bin/.* .local/bin/* .github/scripts/*.sh .root/usr/bin/auto-power-profile; do
+            [ -f "$f" ] || continue
+            [ -x "$f" ] || continue
+            is_skipped "$f" && { echo "== skip (upstream) $f =="; continue; }
+            head -n1 "$f" | grep -qE '^#!.*\b(bash|sh)\b' || continue
+            echo "== shellcheck $f =="
+            shellcheck -x "$f" || fail=1
+          done
+          exit "$fail"
+
+  prettier:
+    name: prettier
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install prettier
+        run: npm install --global prettier@3
+      - name: Check formatting
+        run: |
+          prettier --check \
+            --no-error-on-unmatched-pattern \
+            --ignore-path .gitignore \
+            --ignore-path .prettierignore \
+            "**/*.md" \
+            "**/*.json" \
+            "**/*.jsonc" \
+            "**/*.yml" \
+            "**/*.yaml" \
+            "**/*.ts" \
+            "**/*.tsx" \
+            "**/*.js" \
+            "**/*.jsx"
+
+  validate-configs:
+    name: validate JSON / TOML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # The runner image ships jq and a Python with tomllib (3.11+).
+      - name: Validate JSON files
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            # git ls-files may list paths not present on disk (symlinks,
+            # ignored content). Skip if missing.
+            [ -f "$f" ] || { echo "== skip (missing) $f =="; continue; }
+            echo "== json $f =="
+            jq empty "$f" || fail=1
+          done < <(git ls-files '*.json')
+          exit "$fail"
+      # JSONC (.jsonc) is parsed by the prettier job — no separate step here.
+      - name: Validate TOML files
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || { echo "== skip (missing) $f =="; continue; }
+            echo "== toml $f =="
+            python3 -c "import sys, tomllib; tomllib.load(open(sys.argv[1], 'rb'))" "$f" || fail=1
+          done < <(git ls-files '*.toml')
+          exit "$fail"
+      - name: Check AGENTS.md size
+        run: |
+          file=".config/agents/AGENTS.md"
+          max=20480
+          [ -f "$file" ] || { echo "::error::$file is missing"; exit 1; }
+          size=$(wc -c < "$file" | tr -d '[:space:]')
+          echo "$file: $size / $max bytes"
+          if [ "$size" -gt "$max" ]; then
+            echo "::error::$file is $size bytes (limit: $max). Move long procedures into .config/agents/skills/ or reference material into .config/agents/docs/."
+            exit 1
+          fi
+
+  git-config:
+    name: git config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # A syntax error in the tracked git config otherwise only shows when git
+      # reads it on a machine. Only syntax is checked, not values: `autocrlf =
+      # maybe` parses cleanly here and still breaks git later. A misspelled key
+      # is valid config, not this check's business.
+      - name: Parse git config files
+        run: |
+          # The probe and the loop call the same `check`, which is the only place
+          # a parse error becomes a failure — so the probe exercises the guard
+          # the loop relies on. Drop `|| fail=1` there and this job goes red
+          # instead of passing on a broken config.
+          fail=0
+          check() { git config --file "$1" --list || fail=1; }
+
+          probe="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gitconfig-probe"
+          printf '[unterminated\n' > "$probe"
+          check "$probe" > /dev/null 2>&1
+          [ "$fail" -eq 1 ] || { echo "broken config did not set fail"; exit 1; }
+
+          fail=0
+          count=0
+          while IFS= read -r f; do
+            [ -f "$f" ] || { echo "== skip (missing) $f =="; continue; }
+            echo "== gitconfig $f =="
+            count=$((count + 1))
+            # No --includes: --file does not follow includes by default, so an
+            # untracked, machine-local ~/.gitconfig.local cannot change the
+            # result. Passing --includes would make the check depend on it.
+            check "$f" > /dev/null
+          done < <(git ls-files '*.gitconfig*')
+          [ "$count" -gt 0 ] || { echo "no gitconfig files checked"; exit 1; }
+          exit "$fail"
+
+  fish:
+    name: fish syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install fish
+        run: sudo apt-get update && sudo apt-get install -y fish
+      - name: Check fish syntax
+        run: |
+          fail=0
+          count=0
+          while IFS= read -r f; do
+            echo "== fish $f =="
+            count=$((count + 1))
+            fish --no-execute "$f" || fail=1
+          done < <(git ls-files '*.fish')
+          [ "$count" -gt 0 ] || { echo "no .fish files found"; exit 1; }
+          exit "$fail"
+
+  stylua:
+    name: stylua
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install stylua
+        env:
+          STYLUA_VERSION: 2.4.1
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/stylua.zip" \
+            "https://github.com/JohnnyMorganz/StyLua/releases/download/v$STYLUA_VERSION/stylua-linux-x86_64.zip"
+          unzip -q "$RUNNER_TEMP/stylua.zip" -d "$RUNNER_TEMP/stylua"
+          echo "$RUNNER_TEMP/stylua" >> "$GITHUB_PATH"
+      # Neovim's Lua takes its style from .config/nvim/stylua.toml, the rest
+      # from .editorconfig.
+      - name: Check Lua formatting
+        run: |
+          mapfile -t files < <(git ls-files '*.lua')
+          [ "${#files[@]}" -gt 0 ] || { echo "no .lua files found"; exit 1; }
+          stylua --check "${files[@]}"
+
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSION"
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSLO "$base/actionlint_${ACTIONLINT_VERSION}_checksums.txt"
+          grep " $tarball\$" "actionlint_${ACTIONLINT_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "$tarball" actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # Also runs shellcheck over each `run:` script; the runner image has it.
+      - name: Check workflows
+        run: actionlint
+
+  python:
+    name: ruff / pyright
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install ruff and pyright
+        env:
+          RUFF_VERSION: 0.15.11
+          PYRIGHT_VERSION: 1.1.409
+        run: |
+          pipx install "ruff==$RUFF_VERSION"
+          npm install --global "pyright@$PYRIGHT_VERSION"
+      # Tracked .py files, plus scripts that are Python only by their shebang
+      # (md2adf): both tools check a file passed by name whatever its
+      # extension.
+      - name: Find Python files
+        run: |
+          : > "$RUNNER_TEMP/python-files"
+          while IFS= read -r f; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.py) ;;
+              *) head -n1 "$f" | grep -qE '^#!.*python' || continue ;;
+            esac
+            echo "$f" >> "$RUNNER_TEMP/python-files"
+          done < <(git ls-files)
+          cat "$RUNNER_TEMP/python-files"
+          [ -s "$RUNNER_TEMP/python-files" ] || { echo "no Python files found"; exit 1; }
+      - name: ruff check
+        run: xargs -a "$RUNNER_TEMP/python-files" -d '\n' ruff check
+      - name: ruff format
+        run: xargs -a "$RUNNER_TEMP/python-files" -d '\n' ruff format --check
+      - name: pyright
+        run: xargs -a "$RUNNER_TEMP/python-files" -d '\n' pyright
+
+  psscriptanalyzer:
+    name: PSScriptAnalyzer
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PSScriptAnalyzer
+        run: |
+          if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) {
+            Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          }
+      - name: Analyze PowerShell scripts
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Prove the analyzer reports at this severity before trusting a
+          # clean result: a script with a syntax error must be flagged.
+          $probe = Join-Path $env:RUNNER_TEMP 'probe.ps1'
+          Set-Content -LiteralPath $probe -Value 'function Broken {'
+          if (-not (Invoke-ScriptAnalyzer -Path $probe -Severity ParseError, Error)) {
+            throw 'PSScriptAnalyzer flagged nothing in a script with a syntax error'
+          }
+
+          $files = @(git ls-files '*.ps1')
+          if ($files.Count -eq 0) { throw 'no .ps1 files found' }
+          $findings = @($files | ForEach-Object {
+            Invoke-ScriptAnalyzer -Path $_ -Severity ParseError, Error
+          })
+          $findings | Format-Table -AutoSize ScriptName, Line, RuleName, Message | Out-String -Width 200
+          Write-Host "analyzed $($files.Count) files, $($findings.Count) findings"
+          if ($findings.Count) { exit 1 }
+
+  setup:
+    name: setup (${{ matrix.os }})
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['setup']
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/krypt
+
+      # The converter, and the command as this OS runs it (by its shebang, or
+      # md2adf.ps1 on Windows), on the runner's own Python.
+      - name: md2adf tests
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          & $python -I .github/scripts/test_md2adf.py
+          if ($LASTEXITCODE -ne 0) { throw "md2adf tests failed on $python" }
+
+      # test-setup.ps1 loads the deployed fish config on Linux and macOS.
+      - name: Install fish (Linux)
+        if: runner.os == 'Linux'
+        run:
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          fish
+
+      - name: Install fish (macOS)
+        if: runner.os == 'macOS'
+        run: brew install fish
+
+      - name: Deploy and verify
+        run: ./.github/scripts/test-setup.ps1
+
+  # `krypt system root` on Arch: the root deps group through paru as a non-root
+  # user (kanata is AUR-only), then .root/ copied into / and its services
+  # enabled. Arch only, because .root/ holds Arch configs.
+  root:
+    name: root (arch)
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['root']
+    runs-on: ubuntu-latest
+    # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous 429
+    # rate limits; ufw loads its rules into the kernel when enabled, which
+    # needs NET_ADMIN.
+    container:
+      image: mirror.gcr.io/library/archlinux:latest
+      options: --cap-add=NET_ADMIN
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare pacman
+        run: pacman -Syu --noconfirm --needed base-devel git sudo curl
+
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/krypt
+
+      - name: Install the root configs and verify
+        run: ./.github/scripts/test-root.sh
+
+  # `Hyprland --verify-config` on the config `krypt link` deploys: it parses the
+  # Lua config and its required modules without starting the compositor, and
+  # that mode creates no display or backend, so a headless container is not the
+  # obstacle. What a bare container step still lacks is XDG_RUNTIME_DIR, which
+  # Hyprland requires before any config work, and it runs as root, which
+  # Hyprland refuses; the script provides the first and re-execs itself as an
+  # unprivileged user (through sudo, installed below) for the second. Arch only,
+  # because hyprland comes from its repos.
+  hypr:
+    name: hyprland config (arch)
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['hypr']
+    runs-on: ubuntu-latest
+    # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous 429
+    # rate limits.
+    container: mirror.gcr.io/library/archlinux:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare pacman
+        run: pacman -Syu --noconfirm --needed git curl sudo hyprland
+
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/krypt
+
+      - name: Verify the deployed Hyprland config
+        run: ./.github/scripts/test-hyprland.sh
+
+  deps:
+    name: deps (${{ matrix.name }})
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['deps']
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pull from Google's Docker Hub mirror to avoid Docker Hub anonymous
+        # 429 rate limits on shared runners.
+        include:
+          - name: arch
+            os: ubuntu-latest
+            container: mirror.gcr.io/library/archlinux:latest
+            prepare: pacman -Syu --noconfirm --needed base-devel git
+          - name: debian
+            os: ubuntu-latest
+            container: mirror.gcr.io/library/debian:stable
+            prepare:
+              apt-get update && apt-get install -y --no-install-recommends
+              build-essential ca-certificates curl git
+          - name: ubuntu
+            os: ubuntu-latest
+            container: mirror.gcr.io/library/ubuntu:latest
+            prepare:
+              apt-get update && apt-get install -y --no-install-recommends
+              build-essential ca-certificates curl git
+          - name: fedora
+            os: ubuntu-latest
+            container: mirror.gcr.io/library/fedora:latest
+            prepare: dnf install -y gcc git
+          - name: macos
+            os: macos-latest
+            container: ''
+          - name: windows
+            os: windows-latest
+            container: ''
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare the package manager
+        if: matrix.prepare
+        run: ${{ matrix.prepare }}
+
+      - uses: actions/checkout@v5
+
+      # cargo backs the `cargo:` entries; the macOS and Windows runners ship it,
+      # the distro images do not.
+      - name: Install Rust
+        run: |
+          if ! command -v cargo >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+
+      - uses: ./.github/actions/krypt
+
+      # The Windows groups install through scoop.
+      - uses: ./.github/actions/scoop
+        if: matrix.name == 'windows'
+
+      # Homebrew skips formulae from untrusted taps; trusting the kryptic-sh
+      # tap is the same one-time step the README gives for a Mac.
+      - name: Trust the kryptic-sh Homebrew tap
+        if: matrix.name == 'macos'
+        run: brew trust --tap kryptic-sh/tap
+
+      - name: Every package resolves on this system
+        run: krypt deps --config .krypt.toml --check
+
+      # krypt reports a tap formula as missing without brew's own error.
+      - name: Show brew's error for the kryptic-sh tap
+        if: failure() && matrix.name == 'macos'
+        run: |
+          brew --version
+          brew tap kryptic-sh/tap || true
+          brew info --json=v2 kryptic-sh/tap/tmxr || true
+
+      # A download server sometimes answers scoop with a 503 (too many
+      # connections), so then try again, waiting longer each time to let it
+      # recover. krypt skips what is installed already. Any other failure is
+      # reported at once.
+      - name: Install the core group
+        run: |
+          for wait in 30 60 120 240 0; do
+            if krypt deps --config .krypt.toml --group core 2>&1 | tee deps.log; then
+              rm deps.log
+              exit 0
+            fi
+            grep -qE 'The remote server returned an error: \((429|5[0-9]{2})\)' deps.log || exit 1
+            [ "$wait" = 0 ] && exit 1
+            echo "::warning::a download server was busy; trying again in ${wait} s"
+            sleep "$wait"
+          done
+
+      # Scoop apps like starship and python use env_add_path to update
+      # HKCU\Environment\Path rather than shimming into ~\scoop\shims. GitHub
+      # Actions does not reload the Windows User Registry PATH between steps,
+      # so export any new entries to GITHUB_PATH just like a fresh Windows
+      # shell would.
+      - name: Export scoop User PATH entries
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $current = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($entry in ($env:PATH -split ';')) {
+            $trimmed = $entry.Trim().TrimEnd('\')
+            if ($trimmed) { [void]$current.Add($trimmed) }
+          }
+          $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+          if ($userPath) {
+            foreach ($entry in ($userPath -split ';')) {
+              $clean = $entry.Trim()
+              $normalized = $clean.TrimEnd('\')
+              if ($normalized -and $current.Add($normalized)) {
+                $clean
+                Add-Content -LiteralPath $env:GITHUB_PATH -Value $clean -Encoding utf8NoBOM
+              }
+            }
+          }
+
+      - name: A second run finds core installed
+        run: |
+          out=$(krypt deps --config .krypt.toml --group core)
+          echo "$out"
+          if echo "$out" | grep -q '^installed:'; then
+            echo "::error::the second run installed core packages again"
+            exit 1
+          fi
+          echo "$out" | grep -q '^already installed: ' ||
+            { echo "::error::the second run reported nothing installed"; exit 1; }
+
+      # md2adf needs only the Python that core installs; the Arch, Debian and
+      # Ubuntu images have none of their own.
+      - name: md2adf's tests pass on the core group's Python
+        run: |
+          if [ "${{ matrix.name }}" = windows ]; then python=python; else python=python3; fi
+          command -v "$python"
+          "$python" -I .github/scripts/test_md2adf.py
+
+      # scoop puts coreutils.exe on PATH as a shim in its shared shims folder;
+      # the profile must alias the real coreutils folder, not every shim.
+      - name: The profile aliases scoop's coreutils, not its shims
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          . ./Documents/PowerShell/Microsoft.PowerShell_profile.ps1
+          # sort: the profile replaces ls and cat with eza and bat.
+          $sort = (Get-Alias sort).Definition
+          $sort
+          if ($sort -notlike '*\apps\uutils-coreutils\*\sort.exe') { throw "sort aliases $sort" }
+          if (Get-Alias git -ErrorAction Ignore) { throw 'a non-coreutils shim was aliased' }
+
+      # Under TERM=dumb (e.g. agent tool shells), the profile must skip starship
+      # so starship does not print an error on every command; under tmxr's
+      # tmux-256color, it must rewrite TERM to xterm-256color (which Git for
+      # Windows' MSYS2 terminfo actually ships) and still initialize starship.
+      - name: The profile handles TERM=dumb and tmux-256color cleanly
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $profilePath = (Resolve-Path './Documents/PowerShell/Microsoft.PowerShell_profile.ps1').Path
+
+          $dumbOut = pwsh -NoProfile -NonInteractive -Command {
+            param($p)
+            $ErrorActionPreference = 'Stop'
+            Remove-Item Env:STARSHIP_SHELL -ErrorAction Ignore
+            $env:TERM = 'dumb'
+            . $p
+            if (-not (Get-Command starship -CommandType Application -ErrorAction Ignore)) {
+              throw 'starship not found on PATH after loading profile; TERM=dumb check would be vacuous'
+            }
+            # Invoke prompt so reverting the guard actually triggers starship::print.
+            prompt | Out-Null
+            if ($env:STARSHIP_SHELL) {
+              throw "starship was initialized under TERM=dumb (STARSHIP_SHELL=$($env:STARSHIP_SHELL))"
+            }
+          } -args $profilePath 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "TERM=dumb profile load failed: $dumbOut" }
+          if (($dumbOut -join "`n") -match 'starship::print|TERM=dumb') {
+            throw "unexpected starship error under TERM=dumb: $dumbOut"
+          }
+
+          $tmuxOut = pwsh -NoProfile -NonInteractive -Command {
+            param($p)
+            $ErrorActionPreference = 'Stop'
+            Remove-Item Env:STARSHIP_SHELL -ErrorAction Ignore
+            $env:TERM = 'tmux-256color'
+            . $p
+            if ($env:TERM -ne 'xterm-256color') {
+              throw "expected TERM=xterm-256color, got '$($env:TERM)'"
+            }
+            if ($env:STARSHIP_SHELL -ne 'pwsh') {
+              throw "starship was not initialized after TERM=tmux-256color fallback (STARSHIP_SHELL='$($env:STARSHIP_SHELL)')"
+            }
+          } -args $profilePath 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "TERM=tmux-256color profile load failed: $tmuxOut" }
+
+      # links.toml deploys tealdeer's config to ~/.config on macOS, as on
+      # Linux; ask the tealdeer that core installed where it actually reads it.
+      - name: tealdeer reads its config where macOS links it
+        if: matrix.name == 'macos'
+        run: |
+          paths=$(tldr --show-paths)
+          echo "$paths"
+          echo "$paths" | grep -q "Config path: *$HOME/.config/tealdeer/config.toml" ||
+            { echo "::error::tealdeer does not read ~/.config/tealdeer/config.toml"; exit 1; }
+
+      # lazygit (dev group, not installed above) is linked to Application
+      # Support on macOS per its docs; ask lazygit itself.
+      - name: lazygit reads its config where macOS links it
+        if: matrix.name == 'macos'
+        run: |
+          brew install lazygit
+          dir=$(lazygit --print-config-dir)
+          echo "$dir"
+          [ "$dir" = "$HOME/Library/Application Support/lazygit" ] ||
+            { echo "::error::lazygit reads $dir, not Library/Application Support/lazygit"; exit 1; }
+
+  # Installs the claude, codex, opencode, agy and grok CLIs with
+  # `krypt system agents` and smoke-tests each.
+  agents:
+    name: agents (${{ matrix.os }})
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['agents']
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/krypt
+
+      # The codex and agy shims in ~/.local/bin are copies of scoop's shim.exe.
+      - uses: ./.github/actions/scoop
+        if: runner.os == 'Windows'
+
+      # The windows-latest image ships no unzip, and opencode's installer needs
+      # it to unpack its zip. scoop's Main bucket has it; the Get-Command line
+      # shows it on PATH, which is how Git Bash resolves it.
+      - name: Install unzip
+        if: runner.os == 'Windows'
+        run: |
+          scoop install unzip
+          Get-Command unzip
+
+      # The fish config is what puts the CLIs on PATH on Linux and macOS.
+      - name: Install fish
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends fish
+
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
+
+      - name: Install and smoke-test the agent CLIs
+        run: ./.github/scripts/test-agents.ps1
+
+  # Runs the "Starting a Claude session" flow the way an agent does
+  # (.github/scripts/test-session.sh): `t` creates a tmxr session from a shell
+  # with no terminal, `c` starts claude in it, and the trust menu is answered.
+  # tmxr, fish, the PowerShell profile and the aliases are the real ones krypt
+  # deploys; claude is a stub, since the real CLI cannot log in.
+  session:
+    name: session (${{ matrix.os }})
+    needs: [changes]
+    if: fromJSON(needs.changes.outputs.run)['session']
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/krypt
+
+      - name: Install fish
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends fish
+
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
+
+      # The latest release, as the kryptic deps group installs on a machine.
+      - name: Install tmxr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          ARCHIVE: ${{ matrix.archive }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh release download --repo kryptic-sh/tmxr \
+            --pattern "tmxr-v*-$TARGET.$ARCHIVE" \
+            --pattern "tmxr-v*-$TARGET.$ARCHIVE.sha256"
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c tmxr-v*-"$TARGET.$ARCHIVE.sha256"
+          else
+            shasum -a 256 -c tmxr-v*-"$TARGET.$ARCHIVE.sha256"
+          fi
+          mkdir tmxr
+          # The windows-latest image ships no unzip, so the zip is expanded with
+          # pwsh; bash expands the version glob so PowerShell never has to.
+          set -- tmxr-v*-"$TARGET.$ARCHIVE"
+          if [ "$ARCHIVE" = zip ]; then
+            pwsh -NoProfile -Command "Expand-Archive -Force -LiteralPath '$1' -DestinationPath tmxr"
+            cygpath -w "$PWD/tmxr" >>"$GITHUB_PATH"
+          else
+            tar -xzf "$1" -C tmxr
+            echo "$PWD/tmxr" >>"$GITHUB_PATH"
+          fi
+
+      # Over the runner's own copies (the macOS and Windows images ship a
+      # .gitconfig), which nothing after checkout needs.
+      - name: Deploy the dotfiles
+        run: krypt link --config .krypt.toml --force
+
+      - name: Start a Claude session as an agent would
+        run: bash .github/scripts/test-session.sh
+
+  # The single required check on pull requests. Verifies every scope-gated job
+  # ended as ci-scope.py chose, then runs ci-verdict over all jobs.
+  ci-result:
+    name: CI result
+    needs:
+      [
+        changes,
+        shellcheck,
+        prettier,
+        validate-configs,
+        git-config,
+        fish,
+        stylua,
+        actionlint,
+        python,
+        psscriptanalyzer,
+        setup,
+        root,
+        hypr,
+        deps,
+        agents,
+        session,
+      ]
+    # Not always(): a cancelled run would keep waiting for a runner here, and
+    # hold back the newer one.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check each gated job against the scope script's choice
+        if: needs.changes.result == 'success'
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUN: ${{ needs.changes.outputs.run }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          run = json.loads(os.environ["RUN"])
+          gated = {k: v for k, v in run.items() if k != "lint"}
+          missing = sorted(set(gated) - set(needs))
+          if missing:
+              sys.exit(f"ci-result is missing gated jobs from ci-scope.py: {missing}")
+          wrong = []
+          for job, should_run in gated.items():
+              want = "success" if should_run else "skipped"
+              got = needs[job]["result"]
+              if got != want:
+                  wrong.append(f"{job}: wanted {want}, got {got}")
+          if wrong:
+              sys.exit("ci-result: " + "; ".join(wrong))
+          print(f"ci-result: all {len(gated)} gated jobs ended as the scope script chose")
+          PY
+      - if: always()
+        uses: kryptic-sh/actions/ci-verdict@f47631c2e0f019f28d65c517100402fb1df71e82 # v0.11.1
+        with:
+          needs: ${{ toJSON(needs) }}
+          allow-skipped: setup root hypr deps agents session
+          require-success: changes

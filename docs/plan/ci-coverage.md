@@ -1,15 +1,15 @@
 # CI coverage
 
-CI today proves that the files parse (`lint.yml`), that the tracked git config
-parses (`lint.yml`'s `git-config` job), that `krypt link` puts each one where
-its tool reads it on Linux, macOS and Windows and that the deployed PowerShell
-profile and fish config load with their functions checked (`setup.yml` with
-`test-setup.ps1`), that the deployed Hyprland config verifies in an Arch
-container, headless and as a non-root user (`setup.yml`'s `hypr` job), that
-every package resolves and `core` installs (`deps.yml`), that
-`krypt system root` works on Arch (`setup.yml`'s `root` job) and that the agent
-CLIs install (`agents.yml`). What it does not prove is the rest of this phase:
-the Neovim config, the manifest cross-check and the setup wizard below.
+CI today (`.github/workflows/ci.yml`) proves that the files parse (the lint
+jobs), that the tracked git config parses (`git-config`), that `krypt link` puts
+each one where its tool reads it on Linux, macOS and Windows and that the
+deployed PowerShell profile and fish config load with their functions checked
+(`setup` with `test-setup.ps1`), that the deployed Hyprland config verifies in
+an Arch container, headless and as a non-root user (`hypr`), that every package
+resolves and `core` installs (`deps`), that `krypt system root` works on Arch
+(`root`) and that the agent CLIs install (`agents`). What it does not prove is
+the rest of this phase: the Neovim config, the manifest cross-check and the
+setup wizard below.
 
 Each step below is its own commit, pushed when green. Order is by value for the
 effort.
@@ -40,7 +40,7 @@ and per-OS output that says what failed.
 
 ## 2. Check the manifests agree with the tree
 
-A script over `.krypt/*.toml` and `git ls-files`, run in `lint.yml`:
+A script over `.krypt/*.toml` and `git ls-files`, run in `ci.yml`'s lint jobs:
 
 - every `${HOME}/.local/bin/...` script a `[[command]]` runs is deployed by a
   `[[link]]` (passes today; it is the check the `.swaync-test` rename needed);
