@@ -221,7 +221,7 @@ steps = [
 [[command]]
 group       = "system"
 name        = "swap"
-description = "Create/resize swap file and update hibernation kernel params (requires root)"
+description = "Create/resize swap file, setting up hibernation on laptops only (requires root)"
 platform    = "linux"
 steps = [
     # btrfs/filefrag/mkinitcpio/cmdline manipulation — kept as single shell step.

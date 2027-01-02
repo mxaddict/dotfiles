@@ -257,10 +257,15 @@ rebuilds that initramfs any more, so the entry breaks at the next kernel update.
 
 ### 5. Afterwards
 
-- **Hibernation.** `logind.conf` and `sleep.conf` use suspend-then-hibernate,
-  which needs swap at least the size of RAM and the resume parameters in the
-  UKI. `krypt system swap` creates `/swap`, writes those parameters to
-  `/etc/cmdline.d/root.conf` and rebuilds the UKI.
+- **Hibernation.** `krypt system swap` creates `/swap`. On a laptop, convertible
+  or tablet (or, with no usable chassis type, a machine with a system battery)
+  it makes it RAM + 1 GiB, writes the resume parameters to
+  `/etc/cmdline.d/root.conf` and rebuilds the UKI, so that sleep is
+  suspend-then-hibernate. Elsewhere it makes it at most 16 GiB, turns
+  hibernation off in `/etc/systemd/sleep.conf.d/10-no-hibernate.conf` and drops
+  any resume parameters from `/etc/cmdline.d/root.conf` (rebuilding the UKI if
+  that file exists), so that sleep is plain suspend. To override the choice, run
+  `~/.local/bin/.swap --hibernate` or `--no-hibernate`.
 - **Microcode.** Install `intel-ucode` or `amd-ucode` for your CPU and run
   `sudo mkinitcpio -P`; the `microcode` hook adds it to the UKI.
 - **Firewall.** Open another port with `sudo ufw allow <port>`;

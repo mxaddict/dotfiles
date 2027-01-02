@@ -3,6 +3,20 @@
 # WARN: make sure things are sure
 set -euo pipefail
 
+# Usage: .swap [--hibernate | --no-hibernate]; without either, laptops hibernate
+MODE=""
+for arg in "$@"; do
+    case $arg in
+    --hibernate) MODE="hibernate" ;;
+    --no-hibernate) MODE="no-hibernate" ;;
+    *)
+        echo "error: unknown argument: $arg" >&2
+        echo "usage: ${0##*/} [--hibernate | --no-hibernate]" >&2
+        exit 2
+        ;;
+    esac
+done
+
 # 1. Auto-elevate to root
 if [[ $EUID -ne 0 ]]; then
     echo "This script requires root. Elevating with sudo..."
@@ -14,10 +28,80 @@ SWAP_PATH="/swap"
 CMDLINE_DIR="/etc/cmdline.d"
 CMDLINE_CONF="$CMDLINE_DIR/root.conf"
 CMDLINE_PROC="/proc/cmdline"
+# Not *.conf, so mkinitcpio never reads a half-written one
+CMDLINE_NEW="$CMDLINE_CONF.new"
+SLEEP_DROPIN="/etc/systemd/sleep.conf.d/10-no-hibernate.conf"
+NO_HIBERNATE_SWAP_SIZE=16384
 FS_TYPE=$(findmnt -no FSTYPE -T /)
+
+is_portable() {
+    local chassis supply
+    chassis=$(hostnamectl chassis 2>/dev/null) || chassis=""
+    case $chassis in
+    laptop | convertible | tablet) return 0 ;;
+    desktop | server | handset | watch | embedded | vm | container) return 1 ;;
+    esac
+    # No usable chassis type: look for a system battery. Peripherals such as a
+    # wireless mouse report theirs with scope Device.
+    for supply in /sys/class/power_supply/*; do
+        [[ $(cat "$supply/type" 2>/dev/null) == "Battery" ]] || continue
+        [[ $(cat "$supply/scope" 2>/dev/null) == "Device" ]] || return 0
+    done
+    return 1
+}
+
+# Rename $1 over root.conf, unless the command line mkinitcpio would then embed
+# is blank, which leaves the machine unbootable. Mirrors build_uki in mkinitcpio.
+install_cmdline() {
+    local new=$1 file files=("$1")
+    for file in /etc/kernel/cmdline /usr/lib/kernel/cmdline; do
+        if [[ -e "$file" && ! -d "$file" ]]; then
+            files+=("$file")
+            break
+        fi
+    done
+    while IFS= read -r -d '' file; do
+        files+=("$file")
+    done < <(find "$CMDLINE_DIR" -xtype f -name '*.conf' ! -path "$CMDLINE_CONF" -print0)
+    if ! grep -ha -- '^[^#]' "${files[@]}" | grep '[^[:space:]]' >/dev/null; then
+        rm -f "$new"
+        echo "error: the kernel command line would be blank." >&2
+        echo "$CMDLINE_CONF is unchanged and the UKI was not rebuilt." >&2
+        echo "Put the boot parameters in $CMDLINE_CONF and run this again." >&2
+        exit 1
+    fi
+    chmod 644 "$new"
+    sync "$new"
+    mv "$new" "$CMDLINE_CONF"
+}
+
+rebuild_uki() {
+    echo "Rebuilding UKI..."
+    mkinitcpio -P
+    sync
+    echo "Verifying EFI binary..."
+    if file /boot/EFI/Linux/arch-linux.efi | grep -q "PE32+ executable"; then
+        echo "UKI looks healthy."
+    else
+        echo "CRITICAL: UKI appears corrupted after build!" >&2
+        return 1
+    fi
+}
+
+if [[ -z "$MODE" ]]; then
+    if is_portable; then
+        MODE="hibernate"
+    else
+        MODE="no-hibernate"
+    fi
+fi
+if [[ "$MODE" == "no-hibernate" ]] && ((RAM_SIZE > NO_HIBERNATE_SWAP_SIZE)); then
+    RAM_SIZE=$NO_HIBERNATE_SWAP_SIZE
+fi
 
 echo "--- Arch Linux Swap & Hibernation Setup ---"
 echo "Detected Filesystem: $FS_TYPE"
+echo "Mode: $MODE"
 
 echo "Turning off swap..."
 swapoff -a 2>/dev/null || true
@@ -42,34 +126,45 @@ fi
 echo "Activating swap..."
 swapon -a
 
-UUID=$(findmnt -no UUID -T "$SWAP_PATH")
-if [[ "$FS_TYPE" == "btrfs" ]]; then
-    OFFSET=$(btrfs inspect-internal map-swapfile -r "$SWAP_PATH")
-else
-    OFFSET=$(filefrag -v "$SWAP_PATH" | awk '$1=="0:" {print substr($4, 1, length($4)-2)}')
-fi
+if [[ "$MODE" == "hibernate" ]]; then
+    UUID=$(findmnt -no UUID -T "$SWAP_PATH")
+    if [[ "$FS_TYPE" == "btrfs" ]]; then
+        OFFSET=$(btrfs inspect-internal map-swapfile -r "$SWAP_PATH")
+    else
+        OFFSET=$(filefrag -v "$SWAP_PATH" | awk '$1=="0:" {print substr($4, 1, length($4)-2)}')
+    fi
 
-RESUME_PARAMS="resume=UUID=$UUID resume_offset=$OFFSET"
+    RESUME_PARAMS="resume=UUID=$UUID resume_offset=$OFFSET"
 
-echo "Updating $CMDLINE_CONF with resume parameters..."
-mkdir -p "$CMDLINE_DIR"
-touch "$CMDLINE_CONF"
-cp "$CMDLINE_PROC" "$CMDLINE_CONF"
-sed -i -E 's/ ?resume=[^ ]*//g; s/ ?resume_offset=[^ ]*//g' "$CMDLINE_CONF"
-echo -n " $RESUME_PARAMS" >>"$CMDLINE_CONF"
-CLEAN_LINE=$(xargs <"$CMDLINE_CONF")
-echo "$CLEAN_LINE" >"$CMDLINE_CONF"
-echo "Rebuilding UKI..."
-mkinitcpio -P
-sync
-echo "Verifying EFI binary..."
-if file /boot/EFI/Linux/arch-linux.efi | grep -q "PE32+ executable"; then
-    echo "UKI looks healthy."
+    echo "Updating $CMDLINE_CONF with resume parameters..."
+    mkdir -p "$CMDLINE_DIR"
+    STRIPPED=$(sed -E 's/ ?resume=[^ ]*//g; s/ ?resume_offset=[^ ]*//g' "$CMDLINE_PROC")
+    CLEAN_LINE=$(echo "$STRIPPED $RESUME_PARAMS" | xargs)
+    echo "$CLEAN_LINE" >"$CMDLINE_NEW"
+    install_cmdline "$CMDLINE_NEW"
+    rm -f "$SLEEP_DROPIN"
+    rebuild_uki
+    echo "===================================================="
+    echo " SUCCESS! UKI updated with resume and resume_offset"
+    echo "===================================================="
+    echo "$RESUME_PARAMS"
+    echo "===================================================="
 else
-    echo "CRITICAL: UKI appears corrupted after build!"
+    echo "Disabling hibernation in $SLEEP_DROPIN..."
+    mkdir -p "${SLEEP_DROPIN%/*}"
+    printf '%s\n' "[Sleep]" "AllowHibernation=no" \
+        "AllowSuspendThenHibernate=no" "AllowHybridSleep=no" >"$SLEEP_DROPIN"
+
+    RESUME_PATTERN='(^|[[:space:]])resume(_offset)?=[^[:space:]]*'
+    # Rebuild even if there is nothing left to remove: an earlier run may have
+    # edited the file and then failed before the UKI was rebuilt.
+    if [[ -f "$CMDLINE_CONF" ]]; then
+        echo "Removing resume parameters from $CMDLINE_CONF..."
+        sed -E "s/$RESUME_PATTERN//g" "$CMDLINE_CONF" >"$CMDLINE_NEW"
+        install_cmdline "$CMDLINE_NEW"
+        rebuild_uki
+    fi
+    echo "===================================================="
+    echo " SUCCESS! ${RAM_SIZE}MB swap active, hibernation disabled"
+    echo "===================================================="
 fi
-echo "===================================================="
-echo " SUCCESS! UKI updated with resume and resume_offset"
-echo "===================================================="
-echo "$RESUME_PARAMS"
-echo "===================================================="
