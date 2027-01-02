@@ -35,6 +35,7 @@ deletes its file and its line.
 
 - [`cargo:` entries fail on a fresh apt or dnf machine](cargo-entries-first-run.md)
 - [`system nproc` prints nothing and `system clearkeys` cannot prompt](command-output-lost.md)
+- [`.swap` can leave a machine without working swap](swap-script-gaps.md)
 
 ## Agent tools
 
