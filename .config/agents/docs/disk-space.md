@@ -83,7 +83,9 @@ so it never depends on which machine you are on.
   that ignores it gets its own flag (`-Djava.io.tmpdir` for Java).
 - **A harness's scratch directory can itself sit under `/tmp`**, so big files
   stay out of it too, even where the harness says to put every temporary file
-  there: this rule takes precedence. Small ones can go in either.
+  there: this rule takes precedence. Small ones can go in either. Claude Code
+  started from fish has its scratch directory under `~/.cache/claude-tmp`
+  instead, which no reboot clears, so delete your own files there too.
 - **A sandbox that refuses `~/.cache`** is reported; a big file never falls back
   to `/tmp`.
 

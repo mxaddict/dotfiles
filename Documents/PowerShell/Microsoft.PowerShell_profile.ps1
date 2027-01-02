@@ -1,7 +1,8 @@
 # vi: ft=ps1
 # PowerShell 7 port of .config/fish/config.fish for Windows. Linux-only
 # settings (MANGOHUD, GPG_TTY, PARU_PAGER, MANPAGER, batcat) have no Windows
-# counterpart and are left out.
+# counterpart and are left out. So is CLAUDE_CODE_TMPDIR: the temp folder is
+# already on disk there.
 
 # Alacritty starts the shell in the folder it was itself started in. Launched
 # from a shortcut, that is System32 (a shortcut with no "Start in", like the

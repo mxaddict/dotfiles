@@ -231,7 +231,7 @@ steps = [
 [[command]]
 group       = "system"
 name        = "clear"
-description = "Purge caches (bash equiv: rm ~/.cache + /var/cache; rebuild bat + tldr)"
+description = "Purge caches (bash equiv: rm ~/.cache + /var/cache; rebuild bat + tldr); close Claude sessions first, their scratch files are in ~/.cache"
 platform    = ["linux", "macos"]
 steps = [
     { run = ["bash", "${HOME}/.local/bin/.clear"] },

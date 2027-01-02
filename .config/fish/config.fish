@@ -24,6 +24,9 @@ set -gx MANGOHUD 0
 # Add support for pin entry via ssh
 set -gx GPG_TTY "$(tty)"
 
+# Keep Claude Code's temp files and session scratchpads on disk: /tmp is often RAM
+set -gx CLAUDE_CODE_TMPDIR $HOME/.cache/claude-tmp
+
 # Disable php_cs_fixer Check
 set -gx PHP_CS_FIXER_IGNORE_ENV 1
 
